@@ -360,7 +360,7 @@ CHANGELOG.md
 
 ## コントリビュート
 
-Issue / Pull Request を歓迎します。変更後は `pytest` が通ることを確認してください。
+Issue / Pull Request を歓迎しません。メンテナンスの気力がないので......
 
 ## ライセンス
 
