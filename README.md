@@ -1,6 +1,6 @@
 # Kyopro Editor
 
-[![tests](https://github.com/Oxojo/kyopro-editor/actions/workflows/tests.yml/badge.svg)](https://github.com/Oxojo/kyopro-editor/actions/workflows/tests.yml)
+[![tests](https://github.com/Oxojo/Kyopro-Editor/actions/workflows/tests.yml/badge.svg)](https://github.com/Oxojo/Kyopro-Editor/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 競技プログラミング（AtCoder / Codeforces など）向けの、**ローカル完結**な C++ 実行エディターです。
@@ -57,8 +57,8 @@
 ### GitHub から使う
 
 ```powershell
-git clone https://github.com/Oxojo/kyopro-editor.git
-cd kyopro-editor
+git clone https://github.com/Oxojo/Kyopro-Editor.git
+cd Kyopro-Editor
 .\run.ps1
 ```
 
