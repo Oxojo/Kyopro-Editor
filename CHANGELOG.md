@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.5.0
+
+- Add automatic PCH (precompiled header) support for `bits/stdc++.h`; compiles
+  are roughly 2x faster after a one-time background preparation.
+- Add an optional Git library feature: clone a repository's `main` branch,
+  search headers, insert `#include` lines, and pass `-I` automatically.
+- Add a separate library viewer window with syntax-highlighted previews.
+- Add snippets (search palette, prefix + `Tab`, placeholders, user JSON).
+- Add real-time C++ diagnostics with red/amber squiggles and hover messages.
+- Add folder tree, multiple tabs, dark/light themes, session restore.
+- Add single-file PyInstaller build and GitHub release workflow.
+
+## 1.0.0
+
+- Initial local editor: async compile/run, autosave, session restore,
+  external-change guard, settings, and packaging.

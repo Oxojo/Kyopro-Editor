@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kyopro-editor"
+version = "1.5.0"
+description = "Local desktop editor and runner for competitive programming (C++20)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Oxojo" }]
+keywords = ["competitive-programming", "atcoder", "codeforces", "cpp", "editor", "pyside6"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Win32 (MS Windows)",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: C++",
+  "Topic :: Text Editors",
+]
+dependencies = ["PySide6>=6.7,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6.6"]
+
+[project.gui-scripts]
+kyopro-editor = "kyopro_editor.app:main"
+
+[tool.setuptools.packages.find]
+include = ["kyopro_editor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
