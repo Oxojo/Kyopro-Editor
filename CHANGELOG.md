@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- Fix `Shift + wheel` horizontal scrolling in the editor (and support native
+  horizontal wheel / touchpad tilt).
+
 ## 1.5.0
 
 - Add automatic PCH (precompiled header) support for `bits/stdc++.h`; compiles

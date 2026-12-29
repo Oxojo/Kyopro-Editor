@@ -500,6 +500,46 @@ class CodeEditor(QPlainTextEdit):
         self.reset_diagnostic_tooltip()
         super().leaveEvent(event)
 
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.reset_diagnostic_tooltip()
+        modifiers = event.modifiers()
+        delta = event.angleDelta()
+        pixels = event.pixelDelta()
+
+        if not (modifiers & Qt.KeyboardModifier.ControlModifier):
+            horizontal = self.horizontalScrollBar()
+            if horizontal is not None:
+                step = max(20, self.fontMetrics().lineSpacing() * 3)
+
+                # Native horizontal wheel / touchpad tilt.
+                if delta.x() != 0 or pixels.x() != 0:
+                    if pixels.x() != 0:
+                        amount = pixels.x()
+                    else:
+                        amount = int(round(delta.x() / 120.0 * step))
+                        if amount == 0 and delta.x() != 0:
+                            amount = 1 if delta.x() > 0 else -1
+                    horizontal.setValue(horizontal.value() + amount)
+                    event.accept()
+                    return
+
+                # Shift + vertical wheel -> horizontal scroll.
+                if (
+                    (modifiers & Qt.KeyboardModifier.ShiftModifier)
+                    and (delta.y() != 0 or pixels.y() != 0)
+                ):
+                    if pixels.y() != 0:
+                        amount = pixels.y()
+                    else:
+                        amount = int(round(delta.y() / 120.0 * step))
+                        if amount == 0 and delta.y() != 0:
+                            amount = 1 if delta.y() > 0 else -1
+                    horizontal.setValue(horizontal.value() - amount)
+                    event.accept()
+                    return
+
+        super().wheelEvent(event)
+
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt API
         if self._dropped_path(event) is not None:
             event.acceptProposedAction()

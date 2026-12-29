@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QTextCursor, QWheelEvent
+from PySide6.QtWidgets import QApplication
 
 from kyopro_editor.editor import CodeEditor
 
@@ -128,3 +130,60 @@ def test_line_number_area_grows_with_line_count(editor):
     narrow = editor.line_number_area_width()
     editor.setPlainText("x\n" * 2000)
     assert editor.line_number_area_width() >= narrow
+
+
+def _wheel_event(editor: CodeEditor, *, dy: int = 0, dx: int = 0, modifiers=Qt.KeyboardModifier.NoModifier):
+    local = QPointF(100, 50)
+    global_pos = QPointF(editor.mapToGlobal(QPoint(100, 50)))
+    return QWheelEvent(
+        local,
+        global_pos,
+        QPoint(0, 0),
+        QPoint(dx, dy),
+        Qt.MouseButton.NoButton,
+        modifiers,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def test_shift_wheel_scrolls_horizontally(editor):
+    editor.resize(400, 200)
+    editor.show()
+    editor.setPlainText("x" * 4000)
+    QApplication.processEvents()
+    horizontal = editor.horizontalScrollBar()
+    assert horizontal.maximum() > 0
+
+    horizontal.setValue(0)
+    QApplication.sendEvent(
+        editor.viewport(),
+        _wheel_event(editor, dy=-120, modifiers=Qt.KeyboardModifier.ShiftModifier),
+    )
+    assert horizontal.value() > 0
+    scrolled = horizontal.value()
+
+    QApplication.sendEvent(
+        editor.viewport(),
+        _wheel_event(editor, dy=120, modifiers=Qt.KeyboardModifier.ShiftModifier),
+    )
+    assert horizontal.value() < scrolled
+
+    # Ctrl + wheel is zoom, so it must not take the horizontal path.
+    horizontal.setValue(0)
+    QApplication.sendEvent(
+        editor.viewport(),
+        _wheel_event(editor, dy=-120, modifiers=Qt.KeyboardModifier.ControlModifier),
+    )
+    assert horizontal.value() == 0
+
+
+def test_native_horizontal_wheel_scrolls(editor):
+    editor.resize(400, 200)
+    editor.show()
+    editor.setPlainText("x" * 4000)
+    QApplication.processEvents()
+    horizontal = editor.horizontalScrollBar()
+    horizontal.setValue(0)
+    QApplication.sendEvent(editor.viewport(), _wheel_event(editor, dx=120))
+    assert horizontal.value() > 0
