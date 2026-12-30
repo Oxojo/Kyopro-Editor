@@ -125,7 +125,7 @@ _CURSOR_ANCHOR = "\t\n}"
 TEMPLATE_CURSOR = TEMPLATE_BODY.find(_CURSOR_ANCHOR) + 1
 
 SHORTCUT_HELP = """\
-F5 / Ctrl+Enter          保存 → コンパイル → 実行
+Ctrl+Enter               保存 → コンパイル → 実行
 Esc                      実行中のプロセスを停止
 Ctrl+S                   上書き保存（未指定なら名前を付けて保存）
 Ctrl+Shift+S             名前を付けて保存
@@ -295,7 +295,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(buttons)
 
         keys = QLabel(
-            "Ctrl+Shift+O フォルダ / Ctrl+O ファイル / Ctrl+N 新規 / F5 実行",
+            "Ctrl+Shift+O フォルダ / Ctrl+O ファイル / Ctrl+N 新規 / Ctrl+Enter 実行",
             page,
         )
         keys.setObjectName("welcomeKeys")
@@ -450,7 +450,7 @@ class MainWindow(QMainWindow):
         self._run_action = action(
             "コンパイル＆実行(&R)",
             self._start_run,
-            shortcuts=["F5", "Ctrl+Return", "Ctrl+Enter"],
+            shortcuts=["Ctrl+Return", "Ctrl+Enter"],
             icon=QStyle.StandardPixmap.SP_MediaPlay,
         )
         self._stop_action = action(
@@ -653,7 +653,7 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
 
-        self._run_button = QPushButton("▶ コンパイル＆実行 (F5)", self)
+        self._run_button = QPushButton("▶ コンパイル＆実行 (Ctrl+Enter)", self)
         self._run_button.setObjectName("runButton")
         self._run_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._run_button.clicked.connect(self._on_run_button_clicked)
@@ -692,11 +692,16 @@ class MainWindow(QMainWindow):
     def _apply_config(self, initial: bool = False) -> None:
         for doc in self._documents.values():
             doc.editor.set_editor_font(
-                self.config.font_family, self.config.font_size, self.config.tab_width
+                self.config.font_family,
+                self.config.font_size,
+                self.config.tab_width,
+                ligatures=self.config.ligatures,
             )
             doc.editor.set_indent_with_tabs(self.config.indent_with_tabs)
         panel_font = monospace_font(
-            self.config.font_family, max(8, self.config.font_size - 3)
+            self.config.font_family,
+            max(8, self.config.font_size - 3),
+            ligatures=False,
         )
         for widget in (self.stdin_edit, self.output_edit):
             widget.setFont(panel_font)
@@ -715,6 +720,7 @@ class MainWindow(QMainWindow):
                     self.config.font_family,
                     max(8, self.config.font_size - 2),
                     self.config.tab_width,
+                    self.config.ligatures,
                 )
                 self._refresh_library_viewer()
             else:
@@ -913,7 +919,10 @@ class MainWindow(QMainWindow):
     ) -> Document:
         editor = CodeEditor(self)
         editor.set_editor_font(
-            self.config.font_family, self.config.font_size, self.config.tab_width
+            self.config.font_family,
+            self.config.font_size,
+            self.config.tab_width,
+            ligatures=self.config.ligatures,
         )
         editor.set_indent_with_tabs(self.config.indent_with_tabs)
         editor.set_theme(self._theme_name)
@@ -1854,7 +1863,7 @@ class MainWindow(QMainWindow):
         self._run_button.setEnabled(available)
         if target is not None:
             self._run_button.setToolTip(
-                f"コンパイル＆実行 (F5) — 対象: {target.name}"
+                f"コンパイル＆実行 (Ctrl+Enter) — 対象: {target.name}"
             )
         else:
             self._run_button.setToolTip("C++ ソースファイルが開かれていません")
@@ -1961,7 +1970,7 @@ class MainWindow(QMainWindow):
             self._run_button.setObjectName("stopButton")
             self._run_button.setEnabled(True)
         else:
-            self._run_button.setText("▶ コンパイル＆実行 (F5)")
+            self._run_button.setText("▶ コンパイル＆実行 (Ctrl+Enter)")
             self._run_button.setObjectName("runButton")
         self._run_button.style().unpolish(self._run_button)
         self._run_button.style().polish(self._run_button)
@@ -2320,6 +2329,7 @@ class MainWindow(QMainWindow):
                 font_family=self.config.font_family,
                 font_size=max(8, self.config.font_size - 2),
                 tab_width=self.config.tab_width,
+                ligatures=self.config.ligatures,
                 parent=self,
             )
             self._library_viewer.setWindowIcon(build_icon())
@@ -2330,6 +2340,7 @@ class MainWindow(QMainWindow):
                 self.config.font_family,
                 max(8, self.config.font_size - 2),
                 self.config.tab_width,
+                self.config.ligatures,
             )
         self._library_viewer.show()
         self._library_viewer.raise_()

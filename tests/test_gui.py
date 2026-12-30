@@ -481,6 +481,15 @@ def test_pch_warmup_is_scheduled_for_bits_header(window):
     window._pch_timer.stop()
 
 
+def test_run_shortcut_is_ctrl_enter(window):
+    shortcuts = [sequence.toString() for sequence in window._run_action.shortcuts()]
+    assert shortcuts
+    assert all("F5" not in shortcut for shortcut in shortcuts)
+    assert any("Ctrl" in shortcut for shortcut in shortcuts)
+    assert "Ctrl+Enter" in window._run_button.text()
+    assert "F5" not in window._run_button.text()
+
+
 @needs_gpp
 def test_run_pipeline_updates_ui(qapp, window):
     window.new_file()

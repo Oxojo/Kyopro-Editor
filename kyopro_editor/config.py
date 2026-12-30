@@ -37,12 +37,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "restore_last_session": True,
     },
     "editor": {
-        "font_family": "Consolas",
+        "font_family": "Cascadia Code",
         "font_size": 14,
         "tab_width": 4,
         "theme": "dark",
         "indent_with_tabs": True,
         "live_lint": True,
+        "ligatures": True,
     },
     "session": {
         "last_opened_file": "",
@@ -129,6 +130,13 @@ class Config:
                     raw = parsed
                 else:
                     log.warning("config root is not an object, using defaults")
+        editor = raw.get("editor")
+        if isinstance(editor, dict) and "ligatures" not in editor:
+            # Upgrade configs written before ligatures existed. Keep custom
+            # fonts; only the legacy Consolas default moves to Cascadia Code.
+            editor["ligatures"] = True
+            if editor.get("font_family", "Consolas") == "Consolas":
+                editor["font_family"] = "Cascadia Code"
         return cls(paths, raw)
 
     def save(self) -> None:
@@ -240,12 +248,22 @@ class Config:
     # -- editor -----------------------------------------------------------
     @property
     def font_family(self) -> str:
-        value = _as_str(self._section("editor").get("font_family"), "Consolas").strip()
-        return value or "Consolas"
+        value = _as_str(
+            self._section("editor").get("font_family"), "Cascadia Code"
+        ).strip()
+        return value or "Cascadia Code"
 
     @font_family.setter
     def font_family(self, value: str) -> None:
-        self._set("editor", "font_family", value.strip() or "Consolas")
+        self._set("editor", "font_family", value.strip() or "Cascadia Code")
+
+    @property
+    def ligatures(self) -> bool:
+        return _as_bool(self._section("editor").get("ligatures"), True)
+
+    @ligatures.setter
+    def ligatures(self, value: bool) -> None:
+        self._set("editor", "ligatures", bool(value))
 
     @property
     def font_size(self) -> int:

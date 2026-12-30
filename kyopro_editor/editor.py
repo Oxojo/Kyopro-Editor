@@ -33,7 +33,7 @@ SOURCE_SUFFIXES = {
 }
 
 
-def monospace_font(family: str, size: int) -> QFont:
+def monospace_font(family: str, size: int, ligatures: bool = True) -> QFont:
     available = set(QFontDatabase.families())
     if family not in available:
         family = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
@@ -41,6 +41,13 @@ def monospace_font(family: str, size: int) -> QFont:
     font.setStyleHint(QFont.StyleHint.Monospace)
     font.setFixedPitch(True)
     font.setPointSize(max(6, int(size)))
+    if hasattr(font, "setFeature") and hasattr(QFont, "Tag"):
+        try:
+            value = 1 if ligatures else 0
+            for feature in ("calt", "liga", "clig"):
+                font.setFeature(QFont.Tag.fromString(feature), value)
+        except Exception:
+            pass
     return font
 
 
@@ -110,9 +117,11 @@ class CodeEditor(QPlainTextEdit):
         self._line_number_area.update()
         self._on_cursor_moved()
 
-    def set_editor_font(self, family: str, size: int, tab_width: int) -> None:
+    def set_editor_font(
+        self, family: str, size: int, tab_width: int, ligatures: bool = True
+    ) -> None:
         self._tab_width = max(1, int(tab_width))
-        font = monospace_font(family, size)
+        font = monospace_font(family, size, ligatures=ligatures)
         self.setFont(font)
         self.document().setDefaultFont(font)
         self._line_number_area.setFont(font)

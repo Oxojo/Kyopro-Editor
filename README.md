@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 競技プログラミング（AtCoder / Codeforces など）向けの、**ローカル完結**な C++ 実行エディターです。
-フォルダを開いてファイルをタブで切り替えながら、「コードを書く → 保存 → コンパイル → 標準入力を与えて実行 → 結果を見る」を 1 画面・`F5` 1 回で完結させます。
+フォルダを開いてファイルをタブで切り替えながら、「コードを書く → 保存 → コンパイル → 標準入力を与えて実行 → 結果を見る」を 1 画面・`Ctrl+Enter` 1 回で完結させます。
 通常は完全オフラインで動作し、オプションの Git ライブラリ取得時のみネットワークを使用します。
 
 ![Kyopro Editor](assets/screenshot.png)
@@ -24,6 +24,7 @@
 - **セッション復元**：前回開いていたフォルダ・タブ・アクティブタブ・標準入力を次回起動時に復元。
 - **外部変更検知**：VS Code 等で同時に書き換えられた場合、`mtime` の変化で自動保存を一時停止し、再読み込み／上書きを選べます。
 - **エディター機能**：行番号、現在行ハイライト、C++ シンタックスハイライト、自動インデント、括弧・クォート補完、コメント切替、ドラッグ＆ドロップでファイルを開く。
+- **Coding Ligatures**：Cascadia Code を同梱し、`<=` `>=` `!=` `==` `->` `::` `...` などをリガチャ表示します。設定で ON/OFF できます。
 - **タブインデント**：`Enter` / `Tab` はタブ文字でインデントします（表示幅は設定のタブ幅）。設定でスペースインデントに切替可能。
 - **リアルタイム構文チェック**：入力が止まると `g++ -fsyntax-only` で解析し、エラーを赤・警告を黄の波線で表示します。波線にマウスを重ねるとエラー内容をツールチップ表示し、ステータスバーの件数をクリックすると次のエラーへジャンプします。
 - **スニペット**：`Ctrl+Alt+I` の検索パレット、または `rep` + `Tab` の即時展開。プレースホルダ付きで、`~/.kyopro_editor/snippets.json` にユーザー定義を追加できます。
@@ -99,7 +100,7 @@ py -3.12 -m venv .venv
 1. `Ctrl+Shift+O` または「📂 フォルダ」で作業フォルダを開きます。
 2. 左の **FOLDERS** ツリーからファイルをクリックすると、右のエディターにタブで開きます（`.cpp` 以外のテキストも表示できます）。
 3. 右側の **標準入力 (stdin)** にテストケースを貼り付けます。
-4. C++ のタブを選んで `F5` または `Ctrl+Enter`、あるいは **▶ コンパイル＆実行** を押します。
+4. C++ のタブを選んで `Ctrl+Enter`、あるいは **▶ コンパイル＆実行** を押します。
    - `input.txt` などを見ているときに実行すると、直近に使った C++ タブが自動的に対象になります（ボタンのツールチップに対象ファイルを表示）。
 5. **標準出力** に結果、**ステータス** に `正常終了 / Exit: 0`・`CE`・`RE`・`TLE` と実行時間が表示されます。
 6. 実行中に `Esc` を押すとプロセスを強制停止します。
@@ -178,7 +179,7 @@ py -3.12 -m venv .venv
 
 | キー | 動作 |
 | :--- | :--- |
-| `F5` / `Ctrl+Enter` | 保存 → コンパイル → 実行 |
+| `Ctrl+Enter` | 保存 → コンパイル → 実行 |
 | `Esc` | 実行中プロセスの強制停止 |
 | `Ctrl+S` | 上書き保存（ファイル未指定なら「名前を付けて保存」） |
 | `Ctrl+Shift+S` | 名前を付けて保存 |
@@ -200,6 +201,14 @@ py -3.12 -m venv .venv
 - `● 編集中...`（オレンジ）：デバウンス待機中
 - `✓ 自動保存済み (HH:MM:SS)`（緑）：保存完了（未保存ドラフトは「ドラフト保存済み」）
 - `⚠ 自動保存一時停止（外部変更あり）`（黄）：外部変更を検知。ツールバーの **再読み込み** / **上書き** で解決します。
+
+### Coding Ligatures（リガチャ）
+
+- **Cascadia Code** をアプリに同梱しており、既定で有効です。`<=` `>=` `!=` `==` `->` `::` `...` `<<` `>>` `&&` `||` などがリガチャ表示されます。
+- 設定 > エディター >「コードリガチャを有効にする（Cascadia Code 等）」で ON/OFF できます。
+- フォントを変更する場合は、リガチャ対応フォント（Cascadia Code / JetBrains Mono / Fira Code など）を選択してください。
+- v1.5 以前の設定でフォントが既定の `Consolas` だった場合は、初回起動時に `Cascadia Code` + リガチャ有効へ自動移行します。
+- 同梱フォントは SIL Open Font License 1.1 です（`kyopro_editor/assets/fonts/OFL.txt`）。
 
 ## データの保存場所
 
@@ -235,12 +244,13 @@ py -3.12 -m venv .venv
     "restore_last_session": true
   },
   "editor": {
-    "font_family": "Consolas",
+    "font_family": "Cascadia Code",
     "font_size": 14,
     "tab_width": 4,
     "theme": "dark",
     "indent_with_tabs": true,
-    "live_lint": true
+    "live_lint": true,
+    "ligatures": true
   },
   "session": {
     "last_opened_file": "",
@@ -323,6 +333,8 @@ kyopro_editor/
 ├── main_window.py          # レイアウト・タブ・オートセーブ・実行 UI
 ├── settings_dialog.py      # 設定ダイアログ
 ├── theme.py                # ダーク／ライトテーマ（QSS + 構文色）
+├── fonts.py                # 同梱フォント（Cascadia Code）の読み込み
+├── assets/fonts/           # CascadiaCode.ttf と OFL.txt
 └── icon.py                 # コードで描くアプリアイコン
 packaging/
 ├── kyopro_editor.spec      # PyInstaller（onefile / windowed）

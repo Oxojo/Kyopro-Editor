@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QTextCursor, QWheelEvent
+from PySide6.QtGui import QFont, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
-from kyopro_editor.editor import CodeEditor
+from kyopro_editor.editor import CodeEditor, monospace_font
 
 
 @pytest.fixture()
@@ -187,3 +187,24 @@ def test_native_horizontal_wheel_scrolls(editor):
     horizontal.setValue(0)
     QApplication.sendEvent(editor.viewport(), _wheel_event(editor, dx=120))
     assert horizontal.value() > 0
+
+
+def test_ligature_features_can_be_toggled(editor):
+    calt = QFont.Tag.fromString("calt")
+    liga = QFont.Tag.fromString("liga")
+
+    enabled = monospace_font("Cascadia Code", 14, ligatures=True)
+    assert enabled.featureValue(calt) == 1
+    assert enabled.featureValue(liga) == 1
+
+    disabled = monospace_font("Cascadia Code", 14, ligatures=False)
+    assert disabled.featureValue(calt) == 0
+    assert disabled.featureValue(liga) == 0
+
+
+def test_editor_font_applies_ligature_setting(editor):
+    calt = QFont.Tag.fromString("calt")
+    editor.set_editor_font("Cascadia Code", 14, 4, ligatures=True)
+    assert editor.font().featureValue(calt) == 1
+    editor.set_editor_font("Cascadia Code", 14, 4, ligatures=False)
+    assert editor.font().featureValue(calt) == 0

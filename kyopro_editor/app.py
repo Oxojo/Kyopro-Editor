@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import APP_NAME, __version__
 from .config import Config
+from .fonts import load_bundled_fonts
 from .icon import build_icon
 from .main_window import MainWindow
 from .paths import AppPaths
@@ -30,6 +31,7 @@ def _first_existing_target(arguments: list[str]) -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     app = QApplication([sys.argv[0], *arguments])
+    load_bundled_fonts()
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName("KyoproEditor")

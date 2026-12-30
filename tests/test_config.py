@@ -25,9 +25,10 @@ def test_defaults(paths):
     assert config.timeout_ms == 3000
     assert config.autosave_enabled is True
     assert config.debounce_ms == 800
-    assert config.font_family == "Consolas"
+    assert config.font_family == "Cascadia Code"
     assert config.font_size == 14
     assert config.tab_width == 4
+    assert config.ligatures is True
     assert config.indent_with_tabs is True
     assert config.live_lint is True
     assert config.libraries_enabled is False
@@ -72,6 +73,7 @@ def test_save_load_roundtrip(paths):
     config.font_family = "Cascadia Mono"
     config.indent_with_tabs = False
     config.live_lint = False
+    config.ligatures = False
     config.set_window_size(1440, 900)
     config.last_opened_file = str(paths.root / "a.cpp")
     config.save()
@@ -87,6 +89,7 @@ def test_save_load_roundtrip(paths):
     assert reloaded.font_family == "Cascadia Mono"
     assert reloaded.indent_with_tabs is False
     assert reloaded.live_lint is False
+    assert reloaded.ligatures is False
     assert reloaded.window_width == 1440
     assert reloaded.last_opened_file.endswith("a.cpp")
 
@@ -100,3 +103,26 @@ def test_window_size_is_clamped(paths):
 def test_flags_defaults_when_empty(paths):
     config = Config(paths, {"compiler": {"flags": []}})
     assert config.compiler_flags == list(DEFAULT_CONFIG["compiler"]["flags"])
+
+
+def test_legacy_consolas_config_migrates_to_ligature_font(paths):
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_text(
+        json.dumps({"editor": {"font_family": "Consolas", "font_size": 15}}),
+        encoding="utf-8",
+    )
+    config = Config.load(paths)
+    assert config.font_family == "Cascadia Code"
+    assert config.ligatures is True
+    assert config.font_size == 15
+
+
+def test_legacy_custom_font_is_preserved(paths):
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_text(
+        json.dumps({"editor": {"font_family": "MyMono"}}),
+        encoding="utf-8",
+    )
+    config = Config.load(paths)
+    assert config.font_family == "MyMono"
+    assert config.ligatures is True

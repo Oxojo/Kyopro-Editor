@@ -30,3 +30,12 @@ third-party software.
 - Kyopro Editor invokes the user's installed `g++` to compile programs; the
   compiler is not bundled with the application.
 - <https://www.mingw-w64.org/>
+
+## Cascadia Code (bundled font)
+
+- Cascadia Code is bundled with the application for coding ligatures.
+- Licensed under the **SIL Open Font License, Version 1.1**.
+- Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name
+  Cascadia Code.
+- License text: `kyopro_editor/assets/fonts/OFL.txt`
+- <https://github.com/microsoft/cascadia-code>

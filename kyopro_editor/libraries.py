@@ -722,9 +722,10 @@ class LibraryViewer(QDialog):
         on_insert,
         on_open,
         theme: str = "dark",
-        font_family: str = "Consolas",
+        font_family: str = "Cascadia Code",
         font_size: int = 12,
         tab_width: int = 4,
+        ligatures: bool = True,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -766,7 +767,9 @@ class LibraryViewer(QDialog):
         self.editor = CodeEditor(right)
         self.editor.setReadOnly(True)
         self.editor.setAcceptDrops(False)
-        self.editor.set_editor_font(font_family, font_size, tab_width)
+        self.editor.set_editor_font(
+            font_family, font_size, tab_width, ligatures=ligatures
+        )
         self.editor.set_theme(theme)
         self.highlighter = CppHighlighter(self.editor.document(), theme)
         right_layout.addWidget(self.editor, 1)
@@ -940,8 +943,12 @@ class LibraryViewer(QDialog):
         self.editor.set_theme(name)
         self.highlighter.set_theme(name)
 
-    def apply_font(self, family: str, size: int, tab_width: int) -> None:
-        self.editor.set_editor_font(family, size, tab_width)
+    def apply_font(
+        self, family: str, size: int, tab_width: int, ligatures: bool = True
+    ) -> None:
+        self.editor.set_editor_font(
+            family, size, tab_width, ligatures=ligatures
+        )
 
 
 def _read_preview(path: Path) -> str:

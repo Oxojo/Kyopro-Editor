@@ -10,7 +10,12 @@ a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[],
+    datas=[
+        (
+            str(ROOT / "kyopro_editor" / "assets" / "fonts"),
+            "kyopro_editor/assets/fonts",
+        )
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

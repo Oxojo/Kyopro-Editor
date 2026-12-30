@@ -36,4 +36,5 @@ jobs:
             dist/KyoproEditor.exe
             LICENSE
             THIRD_PARTY_NOTICES.md
+            kyopro_editor/assets/fonts/OFL.txt
           generate_release_notes: true

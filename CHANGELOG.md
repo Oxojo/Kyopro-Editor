@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- Add Coding Ligatures (Cascadia Code bundled, OFL 1.1) with `calt`/`liga`
+  OpenType features and an on/off setting. Pre-1.6 configs using the old
+  Consolas default migrate to Cascadia Code automatically.
+- Change the compile & run shortcut to `Ctrl+Enter` (F5 is removed).
+
 ## 1.5.1
 
 - Fix `Shift + wheel` horizontal scrolling in the editor (and support native

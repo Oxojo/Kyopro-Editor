@@ -30,6 +30,7 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
         dialog.font_size_spin.setValue(16)
         dialog.tab_spin.setValue(2)
         dialog.indent_tabs_check.setChecked(False)
+        dialog.ligatures_check.setChecked(False)
         dialog.live_lint_check.setChecked(False)
         dialog.libraries_check.setChecked(True)
         dialog.pch_check.setChecked(False)
@@ -49,6 +50,7 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
     assert reloaded.tab_width == 2
     assert reloaded.indent_with_tabs is False
     assert reloaded.live_lint is False
+    assert reloaded.ligatures is False
     assert reloaded.libraries_enabled is True
     assert reloaded.use_pch is False
 
@@ -71,6 +73,7 @@ def test_settings_dialog_reset_defaults(qapp, tmp_path):
     assert reloaded.is_debug_profile is False
     assert reloaded.indent_with_tabs is True
     assert reloaded.live_lint is True
+    assert reloaded.ligatures is True
     assert reloaded.libraries_enabled is False
     assert reloaded.use_pch is True
 

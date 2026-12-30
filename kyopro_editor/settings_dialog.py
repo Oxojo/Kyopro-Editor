@@ -123,6 +123,12 @@ class SettingsDialog(QDialog):
         self.indent_tabs_check.setChecked(config.indent_with_tabs)
         editor_form.addRow(self.indent_tabs_check)
 
+        self.ligatures_check = QCheckBox(
+            "コードリガチャを有効にする（Cascadia Code 等）", self
+        )
+        self.ligatures_check.setChecked(config.ligatures)
+        editor_form.addRow(self.ligatures_check)
+
         self.live_lint_check = QCheckBox("入力中に構文エラーをチェック（波線表示）", self)
         self.live_lint_check.setChecked(config.live_lint)
         editor_form.addRow(self.live_lint_check)
@@ -183,6 +189,7 @@ class SettingsDialog(QDialog):
         self.font_size_spin.setValue(int(editor["font_size"]))
         self.tab_spin.setValue(int(editor["tab_width"]))
         self.indent_tabs_check.setChecked(bool(editor.get("indent_with_tabs", True)))
+        self.ligatures_check.setChecked(bool(editor.get("ligatures", True)))
         self.live_lint_check.setChecked(bool(editor.get("live_lint", True)))
         self.libraries_check.setChecked(False)
 
@@ -200,6 +207,7 @@ class SettingsDialog(QDialog):
         config.font_size = self.font_size_spin.value()
         config.tab_width = self.tab_spin.value()
         config.indent_with_tabs = self.indent_tabs_check.isChecked()
+        config.ligatures = self.ligatures_check.isChecked()
         config.live_lint = self.live_lint_check.isChecked()
         config.libraries_enabled = self.libraries_check.isChecked()
         config.save()

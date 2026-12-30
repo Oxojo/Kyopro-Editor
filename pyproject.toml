@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kyopro-editor"
-version = "1.5.1"
+version = "1.6.0"
 description = "Local desktop editor and runner for competitive programming (C++20)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,6 +31,9 @@ kyopro-editor = "kyopro_editor.app:main"
 
 [tool.setuptools.packages.find]
 include = ["kyopro_editor*"]
+
+[tool.setuptools.package-data]
+kyopro_editor = ["assets/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
