@@ -33,6 +33,9 @@ def test_defaults(paths):
     assert config.live_lint is True
     assert config.libraries_enabled is False
     assert config.libraries == []
+    assert config.receiver_enabled is True
+    assert config.receiver_port == 17345
+    assert config.browser_detection is True
     assert config.use_pch is True
     assert config.slim_pch is True
     assert config.cache_binaries is True
@@ -79,6 +82,9 @@ def test_save_load_roundtrip(paths):
     config.ligatures = False
     config.slim_pch = False
     config.cache_binaries = False
+    config.receiver_enabled = False
+    config.receiver_port = 18080
+    config.browser_detection = False
     config.set_window_size(1440, 900)
     config.last_opened_file = str(paths.root / "a.cpp")
     config.save()
@@ -97,6 +103,9 @@ def test_save_load_roundtrip(paths):
     assert reloaded.ligatures is False
     assert reloaded.slim_pch is False
     assert reloaded.cache_binaries is False
+    assert reloaded.receiver_enabled is False
+    assert reloaded.receiver_port == 18080
+    assert reloaded.browser_detection is False
     assert reloaded.window_width == 1440
     assert reloaded.last_opened_file.endswith("a.cpp")
 

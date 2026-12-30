@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
+    QBrush,
     QCloseEvent,
+    QColor,
     QFontMetrics,
     QKeySequence,
     QTextCursor,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QDialog,
     QFileDialog,
@@ -22,6 +26,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QMainWindow,
@@ -34,6 +39,8 @@ from PySide6.QtWidgets import (
     QStyle,
     QTabBar,
     QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -41,6 +48,11 @@ from PySide6.QtWidgets import (
 )
 
 from . import APP_NAME, __version__
+from .browser_detect import (
+    browser_kind_for_process,
+    find_problem_url_in_history,
+    foreground_window_info,
+)
 from .config import DEBUG_FLAGS, FAST_FLAGS, RELEASE_FLAGS, Config
 from .document import Document
 from .editor import SOURCE_SUFFIXES, CodeEditor, monospace_font
@@ -72,6 +84,20 @@ from .libraries import (
 )
 from .linter import LintRequest, LintResult, LintWorker
 from .paths import AppPaths
+from .problems import (
+    VERDICT_AC,
+    VERDICT_CE,
+    VERDICT_ERROR,
+    CaseOutcome,
+    Problem,
+    ProblemFetchWorker,
+    SampleRunWorker,
+    canonical_problem_url,
+    load_problem,
+    output_diff,
+    save_problem,
+)
+from .receiver import ProblemReceiver
 from .runner import (
     STATUS_CANCELLED,
     STATUS_CE,
@@ -170,6 +196,21 @@ class MainWindow(QMainWindow):
         self._load_snippets()
         self._libraries: list[Library] = []
         self._library_viewer: LibraryViewer | None = None
+        self._problem: Problem | None = None
+        self._problem_dir: Path | None = None
+        self._import_worker: ProblemFetchWorker | None = None
+        self._sample_worker: SampleRunWorker | None = None
+        self._sample_running = False
+        self._sample_outcomes: dict[int, CaseOutcome] = {}
+        self._pending_problem_url: str | None = None
+        self._receiver = ProblemReceiver(config.receiver_port, self)
+        self._receiver.problem_received.connect(self._on_problem_received)
+        self._detected_problem_url: str | None = None
+        self._last_browser_key: tuple[str, str] | None = None
+        self._browser_retry_count = 0
+        self._browser_timer = QTimer(self)
+        self._browser_timer.setInterval(1200)
+        self._browser_timer.timeout.connect(self._poll_browser)
 
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -315,6 +356,67 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
         self._side_panel = panel
+
+        # sample cases --------------------------------------------------
+        sample_group = QGroupBox("サンプルケース", panel)
+        sample_layout = QVBoxLayout(sample_group)
+        sample_layout.setContentsMargins(14, 10, 14, 10)
+        sample_layout.setSpacing(6)
+        self._sample_group = sample_group
+
+        sample_header = QHBoxLayout()
+        sample_header.setContentsMargins(0, 0, 0, 0)
+        self._problem_label = QLabel("", sample_group)
+        self._problem_label.setObjectName("caption")
+        self._problem_label.setWordWrap(True)
+        sample_header.addWidget(self._problem_label, 1)
+        self._sample_run_button = QPushButton("すべて実行", sample_group)
+        self._sample_run_button.setObjectName("ghostButton")
+        self._sample_run_button.clicked.connect(self._start_sample_run)
+        sample_header.addWidget(self._sample_run_button)
+        self._sample_stop_button = QPushButton("停止", sample_group)
+        self._sample_stop_button.setObjectName("ghostButton")
+        self._sample_stop_button.clicked.connect(self._stop_sample_run)
+        self._sample_stop_button.hide()
+        sample_header.addWidget(self._sample_stop_button)
+        sample_layout.addLayout(sample_header)
+
+        self._sample_table = QTableWidget(0, 3, sample_group)
+        self._sample_table.setHorizontalHeaderLabels(["#", "結果", "時間"])
+        self._sample_table.verticalHeader().setVisible(False)
+        self._sample_table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._sample_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._sample_table.horizontalHeader().setStretchLastSection(True)
+        self._sample_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self._sample_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self._sample_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self._sample_table.setMinimumHeight(80)
+        self._sample_table.setMaximumHeight(150)
+        self._sample_table.itemSelectionChanged.connect(
+            self._on_sample_selection_changed
+        )
+        sample_layout.addWidget(self._sample_table)
+
+        self._sample_detail = QPlainTextEdit(sample_group)
+        self._sample_detail.setReadOnly(True)
+        self._sample_detail.setPlaceholderText(
+            "ケースを選ぶと入力・期待出力・実際の出力・差分を表示します"
+        )
+        self._sample_detail.setMinimumHeight(90)
+        self._sample_detail.setMaximumHeight(140)
+        sample_layout.addWidget(self._sample_detail)
+        sample_group.hide()
+        layout.addWidget(sample_group, 0)
 
         # stdin ---------------------------------------------------------
         stdin_group = QGroupBox("標準入力 (stdin)", panel)
@@ -463,6 +565,12 @@ class MainWindow(QMainWindow):
         )
         self._stop_action.setEnabled(False)
 
+        self._problem_import_action = action(
+            "問題を URL からインポート(&I)...",
+            self._open_problem_import_dialog,
+            shortcuts=["Ctrl+Alt+P"],
+        )
+
         self._comment_action = action(
             "コメントアウト切替(&/)", self._toggle_comment, shortcuts=["Ctrl+/"],
         )
@@ -584,6 +692,9 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(self._next_tab_action)
         view_menu.addAction(self._prev_tab_action)
+
+        problem_menu = menubar.addMenu("問題(&P)")
+        problem_menu.addAction(self._problem_import_action)
 
         self._library_menu = menubar.addMenu("ライブラリ(&L)")
         self._library_menu.addAction(self._library_add_action)
@@ -757,6 +868,9 @@ class MainWindow(QMainWindow):
                 self._pch_worker.request_cancel()
         elif self._ui_ready:
             self._schedule_pch_warmup(self._active_doc, 1500)
+
+        self._sync_receiver()
+        self._sync_browser_detection()
 
         if initial:
             self._set_status("待機中", "muted")
@@ -1447,6 +1561,11 @@ class MainWindow(QMainWindow):
         self.sidebar.set_folder(path)
         if not self._sidebar_action.isChecked():
             self._sidebar_action.setChecked(True)
+        problem = load_problem(path)
+        if problem is not None:
+            self._set_problem(problem, path)
+        elif self._problem_dir != path:
+            self._set_problem(None, None)
         if persist:
             self._persist_session_state()
         return True
@@ -1625,6 +1744,412 @@ class MainWindow(QMainWindow):
         count = self.tabs.count()
         if count > 1:
             self.tabs.setCurrentIndex((self.tabs.currentIndex() - 1) % count)
+
+    # ------------------------------------------------------------------
+    # problem import & sample cases
+    # ------------------------------------------------------------------
+    def _sync_receiver(self) -> None:
+        if not self.config.receiver_enabled:
+            self._receiver.stop()
+            return
+        port = self.config.receiver_port
+        if self._receiver.running and self._receiver.port == port:
+            return
+        self._receiver.stop()
+        if not self._receiver.start(port):
+            log.debug("problem receiver could not bind port %s", port)
+
+    def _sync_browser_detection(self) -> None:
+        if self.config.browser_detection and os.name == "nt":
+            if not self._browser_timer.isActive():
+                self._browser_timer.start()
+        else:
+            self._browser_timer.stop()
+            self._detected_problem_url = None
+            self._last_browser_key = None
+            self._browser_retry_count = 0
+
+    def _poll_browser(self) -> None:
+        info = foreground_window_info()
+        if info is None:
+            return
+        executable, title = info
+        kind = browser_kind_for_process(executable)
+        if kind is None:
+            return
+        key = (executable.lower(), title)
+        if key == self._last_browser_key:
+            if self._detected_problem_url is not None or self._browser_retry_count >= 3:
+                return
+            self._browser_retry_count += 1
+        else:
+            self._last_browser_key = key
+            self._browser_retry_count = 0
+        self._detected_problem_url = find_problem_url_in_history(kind, title)
+        if self._detected_problem_url is None:
+            self._browser_retry_count += 1
+        else:
+            self._browser_retry_count = 0
+
+    def _apply_detected_problem(self) -> None:
+        url = self._detected_problem_url
+        if not url:
+            return
+        self._detected_problem_url = None
+        if self._problem is not None and self._problem.url == url:
+            return
+        self._on_problem_received(url)
+
+    def _on_problem_received(self, url: str) -> None:
+        if self._problem is not None and self._problem.url == url:
+            self.statusBar().showMessage(
+                "すでに同じ問題を読み込み済みです", 3000
+            )
+            return
+        if self._import_worker is not None and self._import_worker.isRunning():
+            if self._import_worker.url == url:
+                return
+        if self._running or self._sample_running or (
+            self._import_worker is not None and self._import_worker.isRunning()
+        ):
+            self._pending_problem_url = url
+            self._set_status("問題を検出しました（実行完了後に読み込みます）", "info")
+            return
+        self.import_problem_url(url)
+
+    def _process_pending_problem(self) -> None:
+        if self._pending_problem_url is None:
+            return
+        if self._running or self._sample_running:
+            return
+        if self._import_worker is not None and self._import_worker.isRunning():
+            return
+        url = self._pending_problem_url
+        self._pending_problem_url = None
+        self.import_problem_url(url)
+
+    def _open_problem_import_dialog(self) -> None:
+        if self._import_worker is not None and self._import_worker.isRunning():
+            return
+        clipboard = QApplication.clipboard().text().strip()
+        prefill = clipboard if canonical_problem_url(clipboard) else ""
+        url, ok = QInputDialog.getText(
+            self,
+            "問題をインポート",
+            "AtCoder / Codeforces の問題 URL:",
+            text=prefill,
+        )
+        if ok and url.strip():
+            self.import_problem_url(url)
+
+    def import_problem_url(self, url: str) -> bool:
+        if self._running or self._sample_running:
+            self._set_status("実行中は問題をインポートできません", "warn")
+            return False
+        canonical = canonical_problem_url(url)
+        if canonical is None:
+            self._show_error(
+                "インポートできません",
+                "AtCoder または Codeforces の問題 URL を入力してください。\n"
+                "例: https://atcoder.jp/contests/abc123/tasks/abc123_a",
+            )
+            return False
+        if self._import_worker is not None and self._import_worker.isRunning():
+            return False
+        self._set_status("問題を取得中...", "info")
+        worker = ProblemFetchWorker(canonical, self)
+        worker.completed.connect(self._on_problem_fetched)
+        worker.failed.connect(self._on_problem_fetch_failed)
+        self._import_worker = worker
+        worker.start()
+        return True
+
+    def _finish_import_worker(self) -> None:
+        worker = self._import_worker
+        if worker is not None:
+            worker.wait(2000)
+            worker.deleteLater()
+            self._import_worker = None
+
+    def _on_problem_fetched(self, problem: Problem) -> None:
+        self._finish_import_worker()
+        self._apply_problem_import(problem)
+
+    def _on_problem_fetch_failed(self, message: str) -> None:
+        self._finish_import_worker()
+        self._set_status("問題を取得できませんでした", "error")
+        self._show_error("問題を取得できませんでした", message)
+        self._process_pending_problem()
+
+    def _apply_problem_import(self, problem: Problem) -> Path:
+        directory = self.paths.problems_dir / problem.platform / problem.slug
+        save_problem(directory, problem)
+        solution = directory / "main.cpp"
+        if not solution.is_file():
+            write_text_atomic(solution, TEMPLATE_BODY)
+        self._set_folder(directory)
+        self.open_file(solution)
+        self._set_status(
+            f"問題をインポートしました: {problem.title}（{len(problem.samples)} ケース）",
+            "ok",
+        )
+        self._process_pending_problem()
+        return directory
+
+    def _set_problem(self, problem: Problem | None, directory: Path | None) -> None:
+        self._problem = problem
+        self._problem_dir = Path(directory) if directory is not None else None
+        self._sample_outcomes.clear()
+        self._sample_detail.clear()
+        if problem is None or not problem.samples:
+            self._sample_group.hide()
+            self._sample_table.setRowCount(0)
+            self._update_sample_controls()
+            return
+        self._sample_group.show()
+        limits = f"\n{problem.limit_text}" if problem.limit_text else ""
+        self._problem_label.setText(
+            f"{problem.title}（{len(problem.samples)} ケース）{limits}"
+        )
+        self._problem_label.setToolTip(f"{problem.url}\n{problem.limit_text}".strip())
+        self._sample_table.setRowCount(len(problem.samples))
+        for row, sample in enumerate(problem.samples):
+            name_item = QTableWidgetItem(sample.name)
+            name_item.setToolTip(
+                f"入力:\n{sample.input}\n\n期待出力:\n{sample.output}"
+            )
+            verdict_item = QTableWidgetItem("—")
+            verdict_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            time_item = QTableWidgetItem("")
+            time_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._sample_table.setItem(row, 0, name_item)
+            self._sample_table.setItem(row, 1, verdict_item)
+            self._sample_table.setItem(row, 2, time_item)
+        self._sample_table.clearSelection()
+        self._update_sample_controls()
+
+    def _update_sample_controls(self) -> None:
+        has_problem = self._problem is not None and bool(self._problem.samples)
+        self._sample_run_button.setEnabled(
+            has_problem and not self._sample_running and not self._running
+        )
+        self._sample_stop_button.setVisible(self._sample_running)
+        self._sample_stop_button.setEnabled(self._sample_running)
+        self._sample_table.setEnabled(not self._sample_running)
+
+    def _verdict_color(self, verdict: str) -> QColor:
+        if verdict == VERDICT_AC:
+            kind = "ok"
+        elif verdict in (VERDICT_CE, VERDICT_ERROR, "WA", "RE", "OLE"):
+            kind = "error"
+        elif verdict == "TLE":
+            kind = "warn"
+        else:
+            kind = "muted"
+        return QColor(status_color(self._theme_name, kind))
+
+    def _on_sample_case_finished(self, outcome: CaseOutcome) -> None:
+        self._sample_outcomes[outcome.index] = outcome
+        verdict_item = self._sample_table.item(outcome.index, 1)
+        time_item = self._sample_table.item(outcome.index, 2)
+        if verdict_item is not None:
+            verdict_item.setText(outcome.verdict)
+            verdict_item.setForeground(QBrush(self._verdict_color(outcome.verdict)))
+        if time_item is not None:
+            time_item.setText(
+                f"{outcome.elapsed_ms} ms"
+                if outcome.verdict != VERDICT_CE and outcome.verdict != VERDICT_ERROR
+                else ""
+            )
+        if self._sample_table.currentRow() < 0:
+            self._sample_table.selectRow(outcome.index)
+        elif self._sample_table.currentRow() == outcome.index:
+            self._show_sample_detail(outcome.index)
+
+    def _on_sample_selection_changed(self) -> None:
+        row = self._sample_table.currentRow()
+        if row >= 0:
+            self._show_sample_detail(row)
+        else:
+            self._sample_detail.clear()
+
+    def _show_sample_detail(self, row: int) -> None:
+        if self._problem is None or not (0 <= row < len(self._problem.samples)):
+            self._sample_detail.clear()
+            return
+        sample = self._problem.samples[row]
+        parts = [f"入力:\n{sample.input}", f"期待出力:\n{sample.output}"]
+        outcome = self._sample_outcomes.get(row)
+        if outcome is not None:
+            header = f"判定: {outcome.verdict}"
+            if outcome.verdict not in (VERDICT_CE, VERDICT_ERROR):
+                header += f"（{outcome.elapsed_ms} ms）"
+            parts.insert(0, header)
+            if outcome.stdout:
+                parts.append(f"実際の出力:\n{outcome.stdout}")
+            if outcome.verdict in (VERDICT_CE, VERDICT_ERROR) and outcome.stderr:
+                parts.append(f"エラー:\n{outcome.stderr}")
+            elif outcome.stderr.strip():
+                parts.append(f"stderr:\n{outcome.stderr}")
+            if outcome.message and outcome.verdict != VERDICT_CE:
+                parts.append(outcome.message)
+            diff = output_diff(outcome.stdout, outcome.expected)
+            if diff:
+                parts.append(f"差分:\n{diff}")
+        self._sample_detail.setPlainText("\n\n".join(parts))
+
+    def _start_sample_run(self) -> None:
+        if self._problem is None or not self._problem.samples:
+            return
+        if self._running or self._sample_running or self._sample_worker is not None:
+            return
+        target = self._run_target_doc()
+        if target is None:
+            self._set_status("C++ ソースファイルが開かれていません", "warn")
+            return
+        if not self._flush_before_run(target):
+            return
+        source = target.path or self.paths.draft_file
+        if target.path is not None:
+            workdir = target.path.parent
+        else:
+            workdir = self._folder or self.paths.root
+        flags = tuple(self._effective_compiler_flags())
+        try:
+            source_bytes = source.read_bytes()
+        except OSError:
+            source_bytes = b""
+        selection = self._pch_selection(source_bytes, flags)
+        pch_dir = self.paths.pch_dir if selection is not None else None
+        slim_pch = selection[1] if selection is not None else False
+        if selection is None:
+            self._schedule_pch_warmup(self._active_doc, 100)
+        timeout_ms = self.config.timeout_ms
+        if self._problem.time_limit_ms:
+            timeout_ms = max(100, self._problem.time_limit_ms)
+        request = RunRequest(
+            compiler=self.config.compiler_command,
+            flags=flags,
+            source=source,
+            binary=self.paths.temp_binary,
+            workdir=workdir,
+            timeout_ms=timeout_ms,
+            pch_dir=pch_dir,
+            slim_pch=slim_pch,
+            cache_dir=(
+                self.paths.cache_dir if self.config.cache_binaries else None
+            ),
+        )
+
+        self._sample_outcomes.clear()
+        self._sample_detail.clear()
+        for row in range(self._sample_table.rowCount()):
+            verdict_item = self._sample_table.item(row, 1)
+            time_item = self._sample_table.item(row, 2)
+            if verdict_item is not None:
+                verdict_item.setText("—")
+                verdict_item.setData(Qt.ItemDataRole.ForegroundRole, None)
+            if time_item is not None:
+                time_item.setText("")
+        self._sample_table.clearSelection()
+
+        self._lint_timer.stop()
+        self._lint_pending = False
+        if self._lint_worker is not None and self._lint_worker.isRunning():
+            self._lint_worker.request_cancel()
+
+        self._sample_running = True
+        self._update_sample_controls()
+        self._update_run_availability()
+        self._set_status("サンプルを実行中...", "info")
+        self._time_value.setText("計測中...")
+        self.output_edit.clear()
+
+        worker = SampleRunWorker(
+            request,
+            self._problem.samples,
+            timeout_ms=timeout_ms,
+            parent=self,
+        )
+        worker.case_finished.connect(self._on_sample_case_finished)
+        worker.completed.connect(self._on_samples_finished)
+        self._sample_worker = worker
+        worker.start()
+
+    def _stop_sample_run(self) -> None:
+        if not self._sample_running or self._sample_worker is None:
+            return
+        self._sample_worker.request_cancel()
+        self._sample_stop_button.setEnabled(False)
+        self._set_status("サンプル停止中...", "info")
+
+    def _on_samples_finished(self, outcomes: object) -> None:
+        worker = self._sample_worker
+        if worker is not None:
+            worker.wait(2000)
+            worker.deleteLater()
+            self._sample_worker = None
+        self._sample_running = False
+        self._update_sample_controls()
+        self._update_run_availability()
+
+        results: list[CaseOutcome] = (
+            list(outcomes) if isinstance(outcomes, list) else list(worker.outcomes if worker is not None else [])
+        )
+        if not results:
+            self._set_status("サンプル実行を中断しました", "muted")
+            self._process_pending_problem()
+            return
+        total_samples = len(self._problem.samples) if self._problem else len(results)
+        if any(item.verdict == "中断" for item in results) and len(results) < total_samples:
+            self._set_status("サンプル実行を中断しました", "muted")
+            self._process_pending_problem()
+            return
+
+        first = results[0]
+        compile_failed = (
+            len(results) == 1
+            and first.elapsed_ms == 0
+            and first.verdict in (VERDICT_CE, VERDICT_ERROR)
+        )
+        if compile_failed:
+            if first.verdict == VERDICT_CE:
+                self._set_status("CE（コンパイルエラー）", "error")
+                self._time_value.setText(f"—（コンパイル {first.compile_ms} ms）")
+            else:
+                self._set_status("エラー", "error")
+                self._time_value.setText(f"—（コンパイル {first.compile_ms} ms）")
+            if first.status == STATUS_CE:
+                text = first.stderr.rstrip("\r\n")
+                self.output_edit.setPlainText(
+                    "=== コンパイルエラー ===\n" + (text or "(エラー出力なし)")
+                )
+            else:
+                self.output_edit.setPlainText(first.message or first.stderr)
+            self._sample_detail.setPlainText(
+                (first.stderr or first.message).strip()
+            )
+            self._process_pending_problem()
+            return
+
+        total = total_samples
+        ac_count = sum(1 for item in results if item.verdict == VERDICT_AC)
+        counts: dict[str, int] = {}
+        for item in results:
+            if item.verdict != VERDICT_AC:
+                counts[item.verdict] = counts.get(item.verdict, 0) + 1
+        elapsed = [item.elapsed_ms for item in results if item.verdict not in (VERDICT_CE, VERDICT_ERROR)]
+        if ac_count == total and len(results) == total:
+            self._set_status(f"サンプル: {ac_count}/{total} AC", "ok")
+        else:
+            detail = " ".join(f"{key}×{value}" for key, value in counts.items())
+            self._set_status(
+                f"サンプル: AC {ac_count}/{total}" + (f"（{detail}）" if detail else ""),
+                "error",
+            )
+        if elapsed:
+            self._time_value.setText(f"{max(elapsed)} ms（最大）")
+        self._process_pending_problem()
 
     # ------------------------------------------------------------------
     # live syntax checking
@@ -1920,7 +2445,7 @@ class MainWindow(QMainWindow):
         if self._running:
             return
         target = self._run_target_doc()
-        available = target is not None
+        available = target is not None and not self._sample_running
         self._run_action.setEnabled(available)
         self._run_button.setEnabled(available)
         if target is not None:
@@ -1960,7 +2485,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _start_run(self) -> None:
-        if self._running or self._worker is not None:
+        if self._running or self._worker is not None or self._sample_running:
             return
         target = self._run_target_doc()
         if target is None:
@@ -2059,6 +2584,7 @@ class MainWindow(QMainWindow):
         self._stop_action.setEnabled(running)
         if not running:
             self._update_run_availability()
+        self._update_sample_controls()
 
     def _on_run_finished(self, result: RunResult) -> None:
         worker = self._worker
@@ -2070,6 +2596,7 @@ class MainWindow(QMainWindow):
         self._running = False
         self._set_running_ui(False)
         self._render_result(result)
+        self._process_pending_problem()
 
     def _render_result(self, result: RunResult) -> None:
         labels = {
@@ -2562,6 +3089,7 @@ class MainWindow(QMainWindow):
             return
         if self.isActiveWindow():
             self._refresh_external_state()
+            self._apply_detected_problem()
         else:
             self._autosave_timer.stop()
             if self.config.autosave_enabled and self.config.save_on_focus_lost:
@@ -2611,6 +3139,8 @@ class MainWindow(QMainWindow):
         self._stdin_timer.stop()
         self._lint_timer.stop()
         self._pch_timer.stop()
+        self._browser_timer.stop()
+        self._receiver.stop()
 
         pch_worker = self._pch_worker
         if pch_worker is not None and pch_worker.isRunning():
@@ -2623,6 +3153,17 @@ class MainWindow(QMainWindow):
             lint_worker.request_cancel()
             lint_worker.wait(2000)
             self._lint_worker = None
+
+        sample_worker = self._sample_worker
+        if sample_worker is not None and sample_worker.isRunning():
+            sample_worker.request_cancel()
+            sample_worker.wait(3000)
+            self._sample_worker = None
+
+        import_worker = self._import_worker
+        if import_worker is not None and import_worker.isRunning():
+            import_worker.wait(1000)
+            self._import_worker = None
 
         conflicted: list[Document] = []
         for doc in list(self._documents.values()):

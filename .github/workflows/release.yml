@@ -29,11 +29,16 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m PyInstaller --noconfirm --clean packaging/kyopro_editor.spec
 
+      - name: Package browser extension
+        shell: pwsh
+        run: Compress-Archive -Path browser-extension\* -DestinationPath dist\kyopro-editor-extension.zip
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/KyoproEditor.exe
+            dist/kyopro-editor-extension.zip
             LICENSE
             THIRD_PARTY_NOTICES.md
             kyopro_editor/assets/fonts/OFL.txt

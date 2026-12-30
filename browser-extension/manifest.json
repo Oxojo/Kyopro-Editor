@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Kyopro Editor Problem Importer",
+  "version": "1.0.0",
+  "description": "Send the current AtCoder / Codeforces problem URL to Kyopro Editor.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Kyopro Editor に送る",
+    "default_popup": "popup.html"
+  }
+}

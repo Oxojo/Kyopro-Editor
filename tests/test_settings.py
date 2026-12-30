@@ -36,6 +36,9 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
         dialog.pch_check.setChecked(False)
         dialog.slim_pch_check.setChecked(False)
         dialog.cache_check.setChecked(False)
+        dialog.receiver_check.setChecked(False)
+        dialog.receiver_port_spin.setValue(18080)
+        dialog.browser_detection_check.setChecked(False)
         dialog.apply_to_config()
     finally:
         dialog.deleteLater()
@@ -57,6 +60,9 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
     assert reloaded.use_pch is False
     assert reloaded.slim_pch is False
     assert reloaded.cache_binaries is False
+    assert reloaded.receiver_enabled is False
+    assert reloaded.receiver_port == 18080
+    assert reloaded.browser_detection is False
 
 
 def test_settings_dialog_reset_defaults(qapp, tmp_path):
@@ -82,6 +88,9 @@ def test_settings_dialog_reset_defaults(qapp, tmp_path):
     assert reloaded.use_pch is True
     assert reloaded.slim_pch is True
     assert reloaded.cache_binaries is True
+    assert reloaded.receiver_enabled is True
+    assert reloaded.receiver_port == 17345
+    assert reloaded.browser_detection is True
 
 
 def test_profile_switch_updates_flags(qapp, tmp_path):

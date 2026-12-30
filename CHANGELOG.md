@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.0
+
+- Add problem import for AtCoder and Codeforces: fetch a problem URL, parse
+  sample cases, time/memory limits, and create
+  `~/.kyopro_editor/problems/<platform>/<slug>/` with `main.cpp` and
+  `.kyopro_tests.json`.
+- Add the "サンプルケース" panel with "すべて実行": compiles once, runs all
+  samples, and reports AC/WA/TLE/RE/CE with timing and output diff details.
+- Add loopback problem receiver (`127.0.0.1:17345`, configurable) and a
+  bundled Chromium browser extension in `browser-extension/` that sends the
+  current AtCoder / Codeforces problem URL automatically.
+- Add Windows fallback detection without an extension: combines the foreground
+  browser window title with local Chrome/Edge/Brave/Vivaldi/Opera/Firefox
+  history to detect the current problem URL.
+- New settings `problems.receiver_enabled`, `problems.receiver_port`, and
+  `problems.browser_detection`.
+
 ## 1.7.0
 
 - Compile-speed overhaul:

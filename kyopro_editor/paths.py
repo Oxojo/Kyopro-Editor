@@ -68,6 +68,10 @@ class AppPaths:
         return self.root / "libraries"
 
     @property
+    def problems_dir(self) -> Path:
+        return self.root / "problems"
+
+    @property
     def pch_dir(self) -> Path:
         return self.root / "pch"
 
@@ -90,4 +94,5 @@ class AppPaths:
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.libraries_dir.mkdir(parents=True, exist_ok=True)
+        self.problems_dir.mkdir(parents=True, exist_ok=True)
         self.pch_dir.mkdir(parents=True, exist_ok=True)

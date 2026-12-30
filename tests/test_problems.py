@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from kyopro_editor.problems import (
+    Problem,
+    ProblemError,
+    SampleCase,
+    canonical_problem_url,
+    detect_platform,
+    judge_result,
+    load_problem,
+    normalize_output,
+    output_diff,
+    outputs_match,
+    parse_problem,
+    save_problem,
+)
+from kyopro_editor.runner import (
+    STATUS_CE,
+    STATUS_ERROR,
+    STATUS_OK,
+    STATUS_RE,
+    STATUS_TLE,
+    RunResult,
+)
+
+ATCODER_HTML = """\
+<html>
+<head><title>A - Sum Test - AtCoder</title></head>
+<body>
+<div id="task-statement">
+  <span class="lang">English</span>
+  <p>Time Limit: 2 sec / Memory Limit: 1024 MB</p>
+  <section>
+    <h3>Sample Input 1</h3>
+    <pre>1 2
+</pre>
+    <h3>Sample Output 1</h3>
+    <pre>3
+</pre>
+  </section>
+  <section>
+    <h3>Sample Input 2</h3>
+    <pre>10 20 &lt;x&gt;
+</pre>
+    <h3>Sample Output 2</h3>
+    <pre>30 &lt;x&gt;
+</pre>
+  </section>
+  <span class="lang">Japanese</span>
+  <p>実行時間制限: 2 sec / メモリ制限: 1024 MB</p>
+  <section>
+    <h3>入力例 1</h3>
+    <pre>1 2
+</pre>
+    <h3>出力例 1</h3>
+    <pre>3
+</pre>
+  </section>
+</div>
+</body>
+</html>
+"""
+
+CODEFORCES_HTML = """\
+<html>
+<head><title>Problem - 1234A - Codeforces</title></head>
+<body>
+<div class="problem-statement">
+  <div class="header">
+    <div class="title">A. Add Numbers</div>
+    <div class="time-limit"><div class="property-title">time limit per test</div>1 second</div>
+    <div class="memory-limit"><div class="property-title">memory limit per test</div>256 megabytes</div>
+  </div>
+  <div class="sample-tests">
+    <div class="section-title">Examples</div>
+    <div class="sample-test">
+      <div class="input"><div class="title">Input</div><pre>1 2
+</pre></div>
+      <div class="output"><div class="title">Output</div><pre>3
+</pre></div>
+      <div class="input"><div class="title">Input</div><pre>5 5
+</pre></div>
+      <div class="output"><div class="title">Output</div><pre>10
+</pre></div>
+    </div>
+  </div>
+  <div class="note"><div class="section-title">Note</div><p>Add them.</p></div>
+</div>
+</body>
+</html>
+"""
+
+
+def test_canonical_problem_urls():
+    assert (
+        canonical_problem_url(
+            "http://atcoder.jp/contests/abc123/tasks/abc123_a?lang=ja"
+        )
+        == "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    )
+    assert (
+        canonical_problem_url("https://codeforces.com/contest/1234/problem/A")
+        == "https://codeforces.com/problemset/problem/1234/A"
+    )
+    assert (
+        canonical_problem_url("codeforces.com/problemset/problem/9/B2")
+        == "https://codeforces.com/problemset/problem/9/B2"
+    )
+    assert canonical_problem_url("https://example.com/problem/1") is None
+    assert canonical_problem_url("") is None
+    assert detect_platform("https://atcoder.jp/contests/abc123/tasks/abc123_a") == "atcoder"
+    assert detect_platform("https://codeforces.com/problemset/problem/1234/A") == "codeforces"
+
+
+def test_parse_atcoder_problem_with_both_languages():
+    problem = parse_problem(
+        ATCODER_HTML, "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    )
+    assert problem.platform == "atcoder"
+    assert problem.title == "A - Sum Test"
+    assert problem.slug == "abc123_a"
+    assert problem.url == "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    assert problem.time_limit_ms == 2000
+    assert problem.memory_limit_mb == 1024
+    assert len(problem.samples) == 2
+    assert problem.samples[0] == SampleCase("Sample 1", "1 2", "3")
+    assert problem.samples[1] == SampleCase("Sample 2", "10 20 <x>", "30 <x>")
+
+
+def test_parse_atcoder_without_task_statement_div_falls_back():
+    html = "<h3>Sample Input 1</h3><pre>4 5</pre><h3>Sample Output 1</h3><pre>9</pre>"
+    problem = parse_problem(html, "https://atcoder.jp/contests/abc1/tasks/abc1_a")
+    assert len(problem.samples) == 1
+    assert problem.samples[0].input == "4 5"
+    assert problem.samples[0].output == "9"
+
+
+def test_parse_atcoder_old_style_section_wrapper():
+    html = (
+        '<div id="task-statement"><div class="part"><h3>入力例 1</h3>\r\n'
+        '<section>\r\n<pre class="prettyprint linenums">\r\n15\r\n10\r\n</pre>\r\n'
+        "</section></div>\r\n"
+        '<div class="part"><h3>出力例 1</h3>\r\n<section>\r\n'
+        '<pre class="prettyprint linenums">\r\n5\r\n</pre>\r\n</section></div>'
+        "</div>"
+    )
+    problem = parse_problem(html, "https://atcoder.jp/contests/abc001/tasks/abc001_1")
+    assert len(problem.samples) == 1
+    assert problem.samples[0].input == "15\n10"
+    assert problem.samples[0].output == "5"
+
+
+def test_parse_codeforces_problem():
+    problem = parse_problem(
+        CODEFORCES_HTML, "https://codeforces.com/contest/1234/problem/A"
+    )
+    assert problem.platform == "codeforces"
+    assert problem.title == "A. Add Numbers"
+    assert problem.slug == "1234A"
+    assert problem.url == "https://codeforces.com/problemset/problem/1234/A"
+    assert problem.time_limit_ms == 1000
+    assert problem.memory_limit_mb == 256
+    assert [sample.input for sample in problem.samples] == ["1 2", "5 5"]
+    assert [sample.output for sample in problem.samples] == ["3", "10"]
+
+
+def test_parse_problem_errors_when_no_samples_and_bad_url():
+    with pytest.raises(ProblemError):
+        parse_problem("<html><body>no samples</body></html>", "https://atcoder.jp/contests/abc1/tasks/abc1_a")
+    with pytest.raises(ProblemError):
+        parse_problem(ATCODER_HTML, "https://example.com/x")
+
+
+def test_output_normalization_and_diff():
+    assert normalize_output("1  \r\n2\t\n\n") == "1\n2"
+    assert outputs_match("3\n", "3")
+    assert outputs_match("1 2  \n3\n\n", "1 2\n3")
+    assert not outputs_match("1  2", "1 2")
+    assert output_diff("3", "4")
+    assert not output_diff("3\n", "3")
+
+
+def test_judge_result_verdicts():
+    sample = SampleCase("Sample 1", "1 2", "3")
+    assert judge_result(0, RunResult(STATUS_OK, stdout="3\n", elapsed_ms=5), sample).verdict == "AC"
+    assert judge_result(0, RunResult(STATUS_OK, stdout="4\n", elapsed_ms=5), sample).verdict == "WA"
+    assert judge_result(0, RunResult(STATUS_TLE), sample).verdict == "TLE"
+    assert judge_result(0, RunResult(STATUS_RE, exit_code=1), sample).verdict == "RE"
+    assert judge_result(0, RunResult(STATUS_CE, stderr="err", compile_ms=10), sample).verdict == "CE"
+    assert judge_result(0, RunResult(STATUS_ERROR, message="no g++"), sample).verdict == "ERR"
+
+
+def test_save_and_load_problem_roundtrip(tmp_path):
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc123/tasks/abc123_a",
+        title="A - Test",
+        slug="abc123_a",
+        samples=(SampleCase("Sample 1", "1 2", "3"),),
+        time_limit_ms=2000,
+        memory_limit_mb=1024,
+    )
+    target = save_problem(tmp_path / "prob", problem)
+    assert target.name == ".kyopro_tests.json"
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    assert raw["samples"][0]["output"] == "3"
+    loaded = load_problem(tmp_path / "prob")
+    assert loaded == problem
+    assert load_problem(tmp_path / "missing") is None

@@ -18,3 +18,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 def qapp():
     app = QApplication.instance() or QApplication([])
     yield app
+
+
+@pytest.fixture(autouse=True)
+def _disable_main_window_receiver(monkeypatch):
+    """Tests must not bind the shared loopback receiver port or poll browsers."""
+    from kyopro_editor.main_window import MainWindow
+
+    monkeypatch.setattr(MainWindow, "_sync_receiver", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_sync_browser_detection", lambda self: None)

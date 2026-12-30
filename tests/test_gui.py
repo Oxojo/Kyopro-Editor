@@ -41,6 +41,13 @@ def dispose_window(win: MainWindow) -> None:
     if worker is not None and worker.isRunning():
         worker.request_cancel()
         worker.wait(3000)
+    sample_worker = win._sample_worker
+    if sample_worker is not None and sample_worker.isRunning():
+        sample_worker.request_cancel()
+        sample_worker.wait(3000)
+    import_worker = win._import_worker
+    if import_worker is not None and import_worker.isRunning():
+        import_worker.wait(2000)
     win.deleteLater()
 
 
@@ -535,6 +542,132 @@ def test_run_pipeline_updates_ui(qapp, window):
     assert "正常終了" in window._status_value.text()
     assert window.output_edit.toPlainText().strip() == "6"
     assert "ms" in window._time_value.text()
+
+
+def test_import_problem_creates_folder_and_sample_panel(qapp, window, tmp_path):
+    from kyopro_editor.problems import Problem, SampleCase, load_problem
+
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc123/tasks/abc123_a",
+        title="A - Test",
+        slug="abc123_a",
+        samples=(
+            SampleCase("Sample 1", "1 2", "3"),
+            SampleCase("Sample 2", "4 5", "9"),
+        ),
+        time_limit_ms=2000,
+        memory_limit_mb=1024,
+    )
+    directory = window._apply_problem_import(problem)
+    assert directory == window.paths.problems_dir / "atcoder" / "abc123_a"
+    assert (directory / "main.cpp").is_file()
+    assert load_problem(directory) == problem
+    assert window.currentPath() == (directory / "main.cpp").resolve()
+    assert window._problem == problem
+    assert window._sample_group.isHidden() is False
+    assert window._sample_table.rowCount() == 2
+    assert window._sample_table.item(0, 0).text() == "Sample 1"
+
+    # Re-importing keeps an existing solution file.
+    (directory / "main.cpp").write_text("int main() { return 0; }\n", encoding="utf-8")
+    window._apply_problem_import(problem)
+    assert (directory / "main.cpp").read_text(encoding="utf-8") == "int main() { return 0; }\n"
+
+
+def test_import_problem_worker_and_invalid_url(qapp, window, monkeypatch):
+    import kyopro_editor.problems as problems_module
+    from kyopro_editor.problems import Problem, SampleCase
+
+    problem = Problem(
+        platform="codeforces",
+        url="https://codeforces.com/problemset/problem/1234/A",
+        title="A. Add",
+        slug="1234A",
+        samples=(SampleCase("Sample 1", "1 2", "3"),),
+    )
+    monkeypatch.setattr(problems_module, "fetch_problem", lambda url: problem)
+    assert window.import_problem_url(problem.url) is True
+    deadline = time.time() + 10
+    while window._import_worker is not None and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert window._problem == problem
+    assert window.currentPath() is not None
+    assert window.currentPath().parent == window.paths.problems_dir / "codeforces" / "1234A"
+
+    errors = []
+    monkeypatch.setattr(window, "_show_error", lambda title, text: errors.append((title, text)))
+    assert window.import_problem_url("https://example.com/not-a-problem") is False
+    assert errors
+
+
+def test_browser_detection_flows_into_import(window, monkeypatch):
+    import kyopro_editor.main_window as main_window_module
+
+    url = "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    monkeypatch.setattr(
+        main_window_module,
+        "foreground_window_info",
+        lambda: ("chrome.exe", "A - Sum - AtCoder - Google Chrome"),
+    )
+    monkeypatch.setattr(
+        main_window_module,
+        "find_problem_url_in_history",
+        lambda kind, title: url if kind == "chrome" else None,
+    )
+    window._poll_browser()
+    assert window._detected_problem_url == url
+    received = []
+    monkeypatch.setattr(window, "_on_problem_received", received.append)
+    window._apply_detected_problem()
+    assert received == [url]
+
+
+@needs_gpp
+def test_sample_run_reports_ac_and_wa(qapp, window):
+    from kyopro_editor.problems import Problem, SampleCase, save_problem
+
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc123/tasks/abc123_a",
+        title="A - Sum",
+        slug="abc123_a",
+        samples=(
+            SampleCase("Sample 1", "1 2", "3"),
+            SampleCase("Sample 2", "2 3", "99"),
+        ),
+        time_limit_ms=2000,
+        memory_limit_mb=1024,
+    )
+    directory = window.paths.problems_dir / "atcoder" / "abc123_a"
+    save_problem(directory, problem)
+    write_text_atomic(
+        directory / "main.cpp",
+        "#include <iostream>\nint main(){ int a,b; std::cin>>a>>b; std::cout<<a+b<<'\\n'; }\n",
+    )
+    assert window._set_folder(directory) is True
+    assert window.open_file(directory / "main.cpp") is True
+    assert window._problem == problem
+    assert window._sample_table.rowCount() == 2
+
+    window._start_sample_run()
+    deadline = time.time() + 60
+    while time.time() < deadline and (
+        window._sample_running or window._sample_worker is not None
+    ):
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+
+    assert window._sample_running is False
+    assert window._sample_outcomes[0].verdict == "AC"
+    assert window._sample_outcomes[1].verdict == "WA"
+    assert window._sample_table.item(0, 1).text() == "AC"
+    assert window._sample_table.item(1, 1).text() == "WA"
+    assert "AC 1/2" in window._status_value.text()
+    assert "WA" in window._status_value.text()
 
 
 @needs_gpp

@@ -174,6 +174,39 @@ class SettingsDialog(QDialog):
         libraries_layout.addWidget(libraries_note)
         layout.addWidget(libraries_box)
 
+        problems_box = QGroupBox("問題インポート（ブラウザ拡張）", self)
+        problems_layout = QVBoxLayout(problems_box)
+        problems_layout.setContentsMargins(14, 12, 14, 14)
+        problems_layout.setSpacing(8)
+        self.receiver_check = QCheckBox(
+            "ブラウザ拡張からの問題 URL を受信する（127.0.0.1 のみ）", self
+        )
+        self.receiver_check.setChecked(config.receiver_enabled)
+        problems_layout.addWidget(self.receiver_check)
+        port_row = QFormLayout()
+        self.receiver_port_spin = QSpinBox(self)
+        self.receiver_port_spin.setRange(1024, 65535)
+        self.receiver_port_spin.setValue(config.receiver_port)
+        port_row.addRow("待受ポート", self.receiver_port_spin)
+        problems_layout.addLayout(port_row)
+        self.browser_detection_check = QCheckBox(
+            "ブラウザで開いている問題を自動検出する（Windows・履歴をローカル参照）",
+            self,
+        )
+        self.browser_detection_check.setChecked(config.browser_detection)
+        problems_layout.addWidget(self.browser_detection_check)
+        problems_note = QLabel(
+            "browser-extension/ をブラウザの拡張機能として読み込み、"
+            "待受ポートを拡張機能側の設定と合わせてください。"
+            "拡張機能なしでも、対応ブラウザのウィンドウタイトルと履歴から"
+            "現在の問題 URL を自動検出します。",
+            problems_box,
+        )
+        problems_note.setObjectName("caption")
+        problems_note.setWordWrap(True)
+        problems_layout.addWidget(problems_note)
+        layout.addWidget(problems_box)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
@@ -206,6 +239,12 @@ class SettingsDialog(QDialog):
         self.ligatures_check.setChecked(bool(editor.get("ligatures", True)))
         self.live_lint_check.setChecked(bool(editor.get("live_lint", True)))
         self.libraries_check.setChecked(False)
+        problems = DEFAULT_CONFIG["problems"]
+        self.receiver_check.setChecked(bool(problems.get("receiver_enabled", True)))
+        self.receiver_port_spin.setValue(int(problems.get("receiver_port", 17345)))
+        self.browser_detection_check.setChecked(
+            bool(problems.get("browser_detection", True))
+        )
 
     def apply_to_config(self) -> None:
         config = self._config
@@ -226,4 +265,7 @@ class SettingsDialog(QDialog):
         config.ligatures = self.ligatures_check.isChecked()
         config.live_lint = self.live_lint_check.isChecked()
         config.libraries_enabled = self.libraries_check.isChecked()
+        config.receiver_enabled = self.receiver_check.isChecked()
+        config.receiver_port = self.receiver_port_spin.value()
+        config.browser_detection = self.browser_detection_check.isChecked()
         config.save()

@@ -61,6 +61,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": False,
         "items": [],
     },
+    "problems": {
+        "receiver_enabled": True,
+        "receiver_port": 17345,
+        "browser_detection": True,
+    },
 }
 
 
@@ -425,3 +430,33 @@ class Config:
 
     def set_libraries(self, items: list[dict[str, str]]) -> None:
         self._set("libraries", "items", copy.deepcopy(items))
+
+    # -- problem importer --------------------------------------------------
+    @property
+    def receiver_enabled(self) -> bool:
+        return _as_bool(self._section("problems").get("receiver_enabled"), True)
+
+    @receiver_enabled.setter
+    def receiver_enabled(self, value: bool) -> None:
+        self._set("problems", "receiver_enabled", bool(value))
+
+    @property
+    def receiver_port(self) -> int:
+        return _as_int(
+            self._section("problems").get("receiver_port"),
+            17345,
+            minimum=1024,
+            maximum=65535,
+        )
+
+    @receiver_port.setter
+    def receiver_port(self, value: int) -> None:
+        self._set("problems", "receiver_port", max(1024, min(65535, int(value))))
+
+    @property
+    def browser_detection(self) -> bool:
+        return _as_bool(self._section("problems").get("browser_detection"), True)
+
+    @browser_detection.setter
+    def browser_detection(self, value: bool) -> None:
+        self._set("problems", "browser_detection", bool(value))
