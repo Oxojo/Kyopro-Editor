@@ -5,7 +5,8 @@ import shutil
 import pytest
 
 from kyopro_editor.diagnostics import Diagnostic
-from kyopro_editor.linter import LintRequest, lint_source, parse_diagnostics
+from kyopro_editor.linter import LintRequest, lint_argv, lint_source, parse_diagnostics
+from kyopro_editor.runner import ensure_pch, pch_paths
 
 pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ is required")
 
@@ -81,6 +82,42 @@ def test_lint_warning_is_reported(tmp_path):
     assert result.diagnostics
     assert all(not d.is_error for d in result.diagnostics)
     assert any("unused" in d.message for d in result.diagnostics)
+
+
+def test_lint_argv_adds_pch_include_dir(tmp_path):
+    request = LintRequest(
+        compiler="g++",
+        flags=("-std=c++20", "-Wall"),
+        text="int main() {}\n",
+        cwd=tmp_path,
+        pch_include_dir=tmp_path / "pchdir",
+    )
+    argv = lint_argv(request)
+    assert argv[:3] == ["g++", "-I", str(tmp_path / "pchdir")]
+    assert "-fsyntax-only" in argv
+
+
+def test_lint_uses_pch_include_dir(tmp_path):
+    import threading
+
+    flags = ("-std=c++20", "-O2", "-Wall", "-Wextra")
+    pch_root = tmp_path / "pch"
+    include_dir = ensure_pch("g++", flags, pch_root, threading.Event(), slim=True)
+    assert include_dir is not None
+    _dir, gch, _resolved = pch_paths("g++", flags, pch_root, slim=True)
+    assert gch.is_file()
+
+    request = LintRequest(
+        compiler="g++",
+        flags=flags,
+        text="#include <bits/stdc++.h>\nint main() { return 0; }\n",
+        cwd=tmp_path,
+        pch_include_dir=include_dir,
+    )
+    result = lint_source(request)
+    assert result.error is None
+    assert result.cancelled is False
+    assert result.diagnostics == []
 
 
 def test_diagnostic_reports_error_flag():

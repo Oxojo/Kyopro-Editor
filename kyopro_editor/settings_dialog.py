@@ -68,6 +68,18 @@ class SettingsDialog(QDialog):
         )
         self.pch_check.setChecked(config.use_pch)
         compiler_form.addRow(self.pch_check)
+
+        self.slim_pch_check = QCheckBox(
+            "軽量 PCH でさらに高速化（<format>・<chrono> 等を除く）", self
+        )
+        self.slim_pch_check.setChecked(config.slim_pch)
+        compiler_form.addRow(self.slim_pch_check)
+
+        self.cache_check = QCheckBox(
+            "コンパイル結果をキャッシュ（同一コードの再実行を高速化）", self
+        )
+        self.cache_check.setChecked(config.cache_binaries)
+        compiler_form.addRow(self.cache_check)
         layout.addWidget(compiler_box)
 
         # --- autosave ---------------------------------------------------
@@ -181,6 +193,8 @@ class SettingsDialog(QDialog):
         self.flags_edit.setText(" ".join(RELEASE_FLAGS))
         self.timeout_spin.setValue(int(compiler["timeout_ms"]))
         self.pch_check.setChecked(bool(compiler.get("use_pch", True)))
+        self.slim_pch_check.setChecked(bool(compiler.get("slim_pch", True)))
+        self.cache_check.setChecked(bool(compiler.get("cache_binaries", True)))
         self.autosave_check.setChecked(bool(autosave["enabled"]))
         self.debounce_spin.setValue(int(autosave["debounce_ms"]))
         self.focus_check.setChecked(bool(autosave["save_on_focus_lost"]))
@@ -199,6 +213,8 @@ class SettingsDialog(QDialog):
         config.compiler_flags = split_flags(self.flags_edit.text())
         config.timeout_ms = self.timeout_spin.value()
         config.use_pch = self.pch_check.isChecked()
+        config.slim_pch = self.slim_pch_check.isChecked()
+        config.cache_binaries = self.cache_check.isChecked()
         config.autosave_enabled = self.autosave_check.isChecked()
         config.debounce_ms = self.debounce_spin.value()
         config.save_on_focus_lost = self.focus_check.isChecked()

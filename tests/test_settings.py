@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from kyopro_editor.config import DEBUG_FLAGS, Config
+from kyopro_editor.config import DEBUG_FLAGS, FAST_FLAGS, Config
 from kyopro_editor.paths import AppPaths
 from kyopro_editor.settings_dialog import SettingsDialog, split_flags
 
@@ -34,6 +34,8 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
         dialog.live_lint_check.setChecked(False)
         dialog.libraries_check.setChecked(True)
         dialog.pch_check.setChecked(False)
+        dialog.slim_pch_check.setChecked(False)
+        dialog.cache_check.setChecked(False)
         dialog.apply_to_config()
     finally:
         dialog.deleteLater()
@@ -53,6 +55,8 @@ def test_settings_dialog_applies_values(qapp, tmp_path):
     assert reloaded.ligatures is False
     assert reloaded.libraries_enabled is True
     assert reloaded.use_pch is False
+    assert reloaded.slim_pch is False
+    assert reloaded.cache_binaries is False
 
 
 def test_settings_dialog_reset_defaults(qapp, tmp_path):
@@ -76,6 +80,8 @@ def test_settings_dialog_reset_defaults(qapp, tmp_path):
     assert reloaded.ligatures is True
     assert reloaded.libraries_enabled is False
     assert reloaded.use_pch is True
+    assert reloaded.slim_pch is True
+    assert reloaded.cache_binaries is True
 
 
 def test_profile_switch_updates_flags(qapp, tmp_path):
@@ -91,9 +97,17 @@ def test_profile_switch_updates_flags(qapp, tmp_path):
         assert window.config.is_debug_profile is True
         assert "sanitize" in window._compiler_label.text()
 
+        window._set_profile_kind("fast")
+        assert window.config.compiler_flags == list(FAST_FLAGS)
+        assert window.config.is_fast_profile is True
+        assert window._fast_action.isChecked() is True
+        assert "-O1" in window._compiler_label.text()
+
         window._set_profile(False)
         assert window.config.is_debug_profile is False
+        assert window.config.is_fast_profile is False
         assert "-O2" in window.config.compiler_flags
+        assert window._release_action.isChecked() is True
     finally:
         window._autosave_timer.stop()
         window._stdin_timer.stop()

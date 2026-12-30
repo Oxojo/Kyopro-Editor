@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.7.0
+
+- Compile-speed overhaul:
+  - PCH is now installed as `bits/stdc++.h.gch` and found via `-I <pch_dir>`
+    instead of `-include`, avoiding ~130 header re-opens on every compile.
+  - Slim PCH (default on) excludes heavy headers such as `<format>` and
+    `<chrono>` (about 2x faster than the full PCH locally), with automatic
+    full-PCH fallback for code that uses them.
+  - Add compiled-binary cache with `-MMD` dependency tracking, LRU pruning
+    (24 entries), and a "キャッシュ使用" indicator on cache hits.
+  - Add a fast build profile (`-O1`, no debug info).
+  - Real-time syntax checking uses the PCH and is cancelled when a run starts.
+  - Skip rewriting unchanged source files / stdin before running.
+  - Normalize PCH keys (ignore `-I`/warning flags), prune old PCH sets, and
+    use event-based waiting in `run_process`.
+  - Detect Clang and use `.pch` + `-fpch-instantiate-templates`.
+  - New settings: `compiler.slim_pch` and `compiler.cache_binaries`.
+
 ## 1.6.0
 
 - Add Coding Ligatures (Cascadia Code bundled, OFL 1.1) with `calt`/`liga`

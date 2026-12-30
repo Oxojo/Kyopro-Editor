@@ -14,6 +14,7 @@ from .paths import AppPaths
 log = logging.getLogger(__name__)
 
 RELEASE_FLAGS = ("-std=c++20", "-O2", "-Wall", "-Wextra")
+FAST_FLAGS = ("-std=c++20", "-O1", "-Wall", "-Wextra")
 DEBUG_FLAGS = (
     "-std=c++20",
     "-O0",
@@ -29,6 +30,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "flags": list(RELEASE_FLAGS),
         "timeout_ms": 3000,
         "use_pch": True,
+        "slim_pch": True,
+        "cache_binaries": True,
     },
     "autosave": {
         "enabled": True,
@@ -203,12 +206,35 @@ class Config:
         return any("sanitize" in flag for flag in self.compiler_flags)
 
     @property
+    def is_fast_profile(self) -> bool:
+        if self.is_debug_profile:
+            return False
+        flags = set(self.compiler_flags)
+        return "-O0" in flags or "-O1" in flags
+
+    @property
     def use_pch(self) -> bool:
         return _as_bool(self._section("compiler").get("use_pch"), True)
 
     @use_pch.setter
     def use_pch(self, value: bool) -> None:
         self._set("compiler", "use_pch", bool(value))
+
+    @property
+    def slim_pch(self) -> bool:
+        return _as_bool(self._section("compiler").get("slim_pch"), True)
+
+    @slim_pch.setter
+    def slim_pch(self, value: bool) -> None:
+        self._set("compiler", "slim_pch", bool(value))
+
+    @property
+    def cache_binaries(self) -> bool:
+        return _as_bool(self._section("compiler").get("cache_binaries"), True)
+
+    @cache_binaries.setter
+    def cache_binaries(self, value: bool) -> None:
+        self._set("compiler", "cache_binaries", bool(value))
 
     # -- autosave ---------------------------------------------------------
     @property

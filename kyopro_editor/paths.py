@@ -8,7 +8,9 @@ Everything the editor persists lives below a single directory:
     |   |-- unsaved_draft.cpp
     |   `-- last_stdin.txt
     `-- bin/
-        `-- _temp_runner.exe
+        |-- _temp_runner.exe
+        `-- cache/
+            `-- <key>.exe / <key>.json
 
 The root can be overridden with the ``KYOPRO_EDITOR_HOME`` environment
 variable, which is mostly useful for tests and portable installs.
@@ -74,6 +76,10 @@ class AppPaths:
         return self.root / "bin"
 
     @property
+    def cache_dir(self) -> Path:
+        return self.bin_dir / "cache"
+
+    @property
     def temp_binary(self) -> Path:
         name = "_temp_runner.exe" if os.name == "nt" else "_temp_runner"
         return self.bin_dir / name
@@ -82,5 +88,6 @@ class AppPaths:
         """Create the directory tree. Safe to call repeatedly."""
         self.autosave_dir.mkdir(parents=True, exist_ok=True)
         self.bin_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.libraries_dir.mkdir(parents=True, exist_ok=True)
         self.pch_dir.mkdir(parents=True, exist_ok=True)

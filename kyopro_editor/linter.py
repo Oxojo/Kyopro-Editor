@@ -38,6 +38,7 @@ class LintRequest:
     text: str
     cwd: Path
     timeout_s: float = LINT_TIMEOUT_S
+    pch_include_dir: Path | None = None
 
 
 @dataclass
@@ -92,20 +93,29 @@ def parse_diagnostics(
     return diagnostics
 
 
+def lint_argv(request: LintRequest) -> list[str]:
+    argv = [request.compiler]
+    if request.pch_include_dir is not None:
+        argv.extend(["-I", str(request.pch_include_dir)])
+    argv.extend(request.flags)
+    argv.extend(
+        [
+            "-fsyntax-only",
+            "-fdiagnostics-color=never",
+            "-fmax-errors=50",
+            "-x",
+            "c++",
+            "-",
+        ]
+    )
+    return argv
+
+
 def lint_source(
     request: LintRequest, cancel: threading.Event | None = None
 ) -> LintResult:
     cancel = cancel or threading.Event()
-    argv = [
-        request.compiler,
-        *request.flags,
-        "-fsyntax-only",
-        "-fdiagnostics-color=never",
-        "-fmax-errors=50",
-        "-x",
-        "c++",
-        "-",
-    ]
+    argv = lint_argv(request)
     outcome = run_process(
         argv,
         cwd=request.cwd,

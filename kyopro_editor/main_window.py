@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import APP_NAME, __version__
-from .config import DEBUG_FLAGS, RELEASE_FLAGS, Config
+from .config import DEBUG_FLAGS, FAST_FLAGS, RELEASE_FLAGS, Config
 from .document import Document
 from .editor import SOURCE_SUFFIXES, CodeEditor, monospace_font
 from .fsutil import (
@@ -86,6 +86,9 @@ from .runner import (
     RunWorker,
     pch_paths,
     pch_ready,
+    source_bytes_uses_bits_header,
+    source_supports_pch,
+    source_uses_heavy_headers,
 )
 from .settings_dialog import SettingsDialog
 from .sidebar import FolderSidebar
@@ -190,6 +193,7 @@ class MainWindow(QMainWindow):
         self._pch_worker: PchWorker | None = None
         self._pch_failed_key: str | None = None
         self._pch_current_key: str | None = None
+        self._stdin_saved_text = ""
 
         self._build_ui()
         self._apply_config(initial=True)
@@ -528,6 +532,10 @@ class MainWindow(QMainWindow):
         self._release_action.setCheckable(True)
         self._release_action.triggered.connect(lambda: self._set_profile(False))
 
+        self._fast_action = QAction("高速ビルド (-O1・デバッグ情報なし)", self)
+        self._fast_action.setCheckable(True)
+        self._fast_action.triggered.connect(lambda: self._set_profile_kind("fast"))
+
         self._debug_action = QAction("デバッグビルド (ASan/UBSan)", self)
         self._debug_action.setCheckable(True)
         self._debug_action.triggered.connect(lambda: self._set_profile(True))
@@ -535,6 +543,7 @@ class MainWindow(QMainWindow):
         profile_group = QActionGroup(self)
         profile_group.setExclusive(True)
         profile_group.addAction(self._release_action)
+        profile_group.addAction(self._fast_action)
         profile_group.addAction(self._debug_action)
         self._profile_group = profile_group
 
@@ -589,6 +598,7 @@ class MainWindow(QMainWindow):
         build_menu.addAction(self._stop_action)
         build_menu.addSeparator()
         build_menu.addAction(self._release_action)
+        build_menu.addAction(self._fast_action)
         build_menu.addAction(self._debug_action)
         build_menu.addSeparator()
         build_menu.addAction(
@@ -774,8 +784,10 @@ class MainWindow(QMainWindow):
 
     def _update_profile_checks(self) -> None:
         debug = self.config.is_debug_profile
+        fast = self.config.is_fast_profile
         self._debug_action.setChecked(debug)
-        self._release_action.setChecked(not debug)
+        self._fast_action.setChecked(fast)
+        self._release_action.setChecked(not debug and not fast)
 
     def _update_theme_checks(self) -> None:
         self._dark_action.setChecked(self._theme_name == "dark")
@@ -832,6 +844,7 @@ class MainWindow(QMainWindow):
                     self.stdin_edit.blockSignals(True)
                     self.stdin_edit.setPlainText(text)
                     self.stdin_edit.blockSignals(False)
+                    self._stdin_saved_text = text
 
             if self.tabs.count():
                 target = None
@@ -1182,11 +1195,16 @@ class MainWindow(QMainWindow):
             if doc.is_modified and not doc.conflict:
                 self.save_document(doc, reason="debounce")
 
-    def _save_stdin(self) -> None:
+    def _save_stdin(self, force: bool = False) -> None:
+        text = self.stdin_edit.toPlainText()
+        if not force and text == self._stdin_saved_text:
+            return
         try:
-            write_text_atomic(self.paths.stdin_file, self.stdin_edit.toPlainText())
+            write_text_atomic(self.paths.stdin_file, text)
         except OSError as exc:
             log.warning("could not persist stdin: %s", exc)
+            return
+        self._stdin_saved_text = text
 
     def _doc_external_change(self, doc: Document) -> bool:
         if doc.path is None:
@@ -1213,13 +1231,13 @@ class MainWindow(QMainWindow):
         target = self.paths.draft_file if is_draft else doc.path
         assert target is not None
 
-        if not force and not doc.is_modified and target.is_file():
-            if reason in ("debounce", "focus_lost", "switch"):
-                return True
-
         if not is_draft and not force and self._doc_external_change(doc):
             self._mark_conflict(doc)
             return False
+
+        if not force and not doc.is_modified and target.is_file():
+            if reason in ("debounce", "focus_lost", "switch", "run"):
+                return True
 
         try:
             write_text_atomic(target, doc.editor.toPlainText())
@@ -1644,11 +1662,14 @@ class MainWindow(QMainWindow):
             cwd = doc.path.parent
         else:
             cwd = self._folder or self.paths.root
+        flags = self._effective_compiler_flags()
+        selection = self._pch_selection(text.encode("utf-8"), flags)
         request = LintRequest(
             compiler=self.config.compiler_command,
-            flags=tuple(self._effective_compiler_flags()),
+            flags=tuple(flags),
             text=text,
             cwd=cwd,
+            pch_include_dir=selection[0] if selection is not None else None,
         )
         worker = LintWorker(request, self)
         worker.completed.connect(
@@ -1746,23 +1767,61 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # PCH warmup
     # ------------------------------------------------------------------
+    def _pch_selection(
+        self, data: bytes, flags: list[str] | tuple[str, ...]
+    ) -> tuple[Path, bool] | None:
+        """Return ``(include_dir, slim_used)`` for a ready PCH, or ``None``."""
+        if not self.config.use_pch:
+            return None
+        if not source_bytes_uses_bits_header(data) or not source_supports_pch(data):
+            return None
+        flags_tuple = tuple(flags)
+        slim = self.config.slim_pch and not source_uses_heavy_headers(data)
+        compiler = self.config.compiler_command
+        if pch_ready(compiler, flags_tuple, self.paths.pch_dir, slim=slim):
+            include_dir, _gch, _resolved = pch_paths(
+                compiler, flags_tuple, self.paths.pch_dir, slim=slim
+            )
+            return include_dir, slim
+        if slim and pch_ready(
+            compiler, flags_tuple, self.paths.pch_dir, slim=False
+        ):
+            include_dir, _gch, _resolved = pch_paths(
+                compiler, flags_tuple, self.paths.pch_dir, slim=False
+            )
+            return include_dir, False
+        return None
+
+    def _pch_plan_for_text(
+        self, data: bytes, flags: tuple[str, ...]
+    ) -> tuple[bool, str] | None:
+        """Return ``(slim, pch_key)`` if a PCH would be used for *data*."""
+        if not self.config.use_pch:
+            return None
+        if not source_bytes_uses_bits_header(data) or not source_supports_pch(data):
+            return None
+        slim = self.config.slim_pch and not source_uses_heavy_headers(data)
+        _include_dir, gch, _resolved = pch_paths(
+            self.config.compiler_command, flags, self.paths.pch_dir, slim=slim
+        )
+        return slim, str(gch)
+
     def _schedule_pch_warmup(self, doc: Document | None = None, delay: int = 1200) -> None:
         if not self.config.use_pch:
             return
         doc = doc or self._active_doc
         if doc is None or not self._is_cpp_like(doc.path):
             return
-        if "bits/stdc++.h" not in doc.editor.toPlainText():
-            return
         if self._pch_worker is not None and self._pch_worker.isRunning():
             return
         flags = tuple(self._effective_compiler_flags())
-        if pch_ready(self.config.compiler_command, flags, self.paths.pch_dir):
+        plan = self._pch_plan_for_text(doc.editor.toPlainText().encode("utf-8"), flags)
+        if plan is None:
             return
-        header, _gch, _resolved = pch_paths(
-            self.config.compiler_command, flags, self.paths.pch_dir
-        )
-        if self._pch_failed_key == str(header):
+        slim, key = plan
+        if self._pch_failed_key == key:
+            return
+        if pch_ready(self.config.compiler_command, flags, self.paths.pch_dir, slim=slim):
             return
         if not self._pch_timer.isActive():
             self._pch_timer.start(delay)
@@ -1773,21 +1832,24 @@ class MainWindow(QMainWindow):
         doc = self._active_doc
         if doc is None or not self._is_cpp_like(doc.path):
             return
-        if "bits/stdc++.h" not in doc.editor.toPlainText():
-            return
         if self._pch_worker is not None:
             return
         flags = tuple(self._effective_compiler_flags())
-        if pch_ready(self.config.compiler_command, flags, self.paths.pch_dir):
+        plan = self._pch_plan_for_text(doc.editor.toPlainText().encode("utf-8"), flags)
+        if plan is None:
             return
-        header, _gch, _resolved = pch_paths(
-            self.config.compiler_command, flags, self.paths.pch_dir
-        )
-        if self._pch_failed_key == str(header):
+        slim, key = plan
+        if self._pch_failed_key == key:
             return
-        self._pch_current_key = str(header)
+        if pch_ready(self.config.compiler_command, flags, self.paths.pch_dir, slim=slim):
+            return
+        self._pch_current_key = key
         worker = PchWorker(
-            self.config.compiler_command, flags, self.paths.pch_dir, self
+            self.config.compiler_command,
+            flags,
+            self.paths.pch_dir,
+            self,
+            slim=slim,
         )
         worker.completed.connect(self._on_pch_finished)
         self._pch_worker = worker
@@ -1916,14 +1978,18 @@ class MainWindow(QMainWindow):
         else:
             workdir = self._folder or self.paths.root
         flags = tuple(self._effective_compiler_flags())
+        try:
+            source_bytes = source.read_bytes()
+        except OSError:
+            source_bytes = b""
+        selection = self._pch_selection(source_bytes, flags)
         pch_dir = None
-        if self.config.use_pch:
-            if pch_ready(
-                self.config.compiler_command, flags, self.paths.pch_dir
-            ):
-                pch_dir = self.paths.pch_dir
-            else:
-                self._schedule_pch_warmup(self._active_doc, 100)
+        slim_pch = False
+        if selection is not None:
+            pch_dir = self.paths.pch_dir
+            slim_pch = selection[1]
+        else:
+            self._schedule_pch_warmup(self._active_doc, 100)
         request = RunRequest(
             compiler=self.config.compiler_command,
             flags=flags,
@@ -1933,7 +1999,17 @@ class MainWindow(QMainWindow):
             stdin_text=self.stdin_edit.toPlainText(),
             timeout_ms=self.config.timeout_ms,
             pch_dir=pch_dir,
+            slim_pch=slim_pch,
+            cache_dir=(
+                self.paths.cache_dir if self.config.cache_binaries else None
+            ),
         )
+
+        # Stop competing syntax checks before starting the real compile.
+        self._lint_timer.stop()
+        self._lint_pending = False
+        if self._lint_worker is not None and self._lint_worker.isRunning():
+            self._lint_worker.request_cancel()
 
         self._running = True
         self._last_run_doc = target
@@ -2015,6 +2091,10 @@ class MainWindow(QMainWindow):
             self._time_value.setText(f"—（コンパイル {result.compile_ms} ms）")
         elif result.status == STATUS_ERROR and result.elapsed_ms == 0:
             self._time_value.setText(f"—（コンパイル {result.compile_ms} ms）")
+        elif result.cache_hit:
+            self._time_value.setText(
+                f"{result.elapsed_ms} ms（キャッシュ使用・コンパイル 0 ms）"
+            )
         else:
             self._time_value.setText(
                 f"{result.elapsed_ms} ms（コンパイル {result.compile_ms} ms）"
@@ -2407,7 +2487,15 @@ class MainWindow(QMainWindow):
             self._update_compiler_label()
 
     def _set_profile(self, debug: bool) -> None:
-        flags = list(DEBUG_FLAGS if debug else RELEASE_FLAGS)
+        self._set_profile_kind("debug" if debug else "release")
+
+    def _set_profile_kind(self, kind: str) -> None:
+        if kind == "debug":
+            flags = list(DEBUG_FLAGS)
+        elif kind == "fast":
+            flags = list(FAST_FLAGS)
+        else:
+            flags = list(RELEASE_FLAGS)
         if tuple(self.config.compiler_flags) == tuple(flags):
             self._update_profile_checks()
             return

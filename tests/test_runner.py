@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import threading
 import time
@@ -15,10 +16,19 @@ from kyopro_editor.runner import (
     STATUS_RE,
     STATUS_TLE,
     RunRequest,
+    cache_binary_path,
+    compiler_family,
     ensure_pch,
     execute,
+    parse_depfile,
+    pch_flags,
+    pch_paths,
+    pch_ready,
+    prune_binary_cache,
     run_process,
+    source_supports_pch,
     source_uses_bits_header,
+    source_uses_heavy_headers,
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ is required")
@@ -181,15 +191,18 @@ def test_pch_is_built_and_reused(tmp_path):
     pch_dir = tmp_path / "pch"
     cancel = threading.Event()
 
-    header = ensure_pch("g++", FLAGS, pch_dir, cancel)
-    assert header is not None
-    gch = Path(str(header) + ".gch")
+    include_dir = ensure_pch("g++", FLAGS, pch_dir, cancel)
+    assert include_dir is not None
+    expected_dir, gch, _resolved = pch_paths("g++", FLAGS, pch_dir)
+    assert include_dir == expected_dir
+    assert gch == include_dir / "bits" / "stdc++.h.gch"
     assert gch.is_file()
     assert gch.stat().st_size > 0
+    assert pch_ready("g++", FLAGS, pch_dir) is True
     first_mtime = gch.stat().st_mtime_ns
 
     again = ensure_pch("g++", FLAGS, pch_dir, cancel)
-    assert again == header
+    assert again == include_dir
     assert gch.stat().st_mtime_ns == first_mtime
 
 
@@ -205,4 +218,135 @@ def test_execute_uses_pch(tmp_path):
 
     result = execute(request)
     assert result.status == STATUS_OK, result.stderr
-    assert any(pch_dir.glob("*.gch"))
+    assert any(pch_dir.rglob("*.gch"))
+
+
+def test_pch_flags_are_normalized_and_paths_differ_by_family(tmp_path):
+    assert pch_flags(
+        ("-std=c++20", "-O2", "-Wall", "-Wextra", "-I", "C:/lib", "-DLOCAL")
+    ) == ("-std=c++20", "-O2", "-DLOCAL")
+    assert compiler_family("g++") == "gcc"
+    assert compiler_family("clang++") == "clang"
+    gcc_dir, gcc_file, _ = pch_paths("g++", FLAGS, tmp_path)
+    clang_dir, clang_file, _ = pch_paths("clang++", FLAGS, tmp_path)
+    assert gcc_file.name == "stdc++.h.gch"
+    assert clang_file.name == "stdc++.h.pch"
+    assert gcc_dir != clang_dir
+    slim_dir, slim_file, _ = pch_paths("g++", FLAGS, tmp_path, slim=True)
+    assert slim_dir.name.endswith("-slim")
+    assert slim_dir != gcc_dir
+    assert slim_file.name == "stdc++.h.gch"
+
+
+def test_source_supports_pch_and_heavy_header_detection():
+    plain = b"#include <bits/stdc++.h>\nint main() {}\n"
+    assert source_supports_pch(plain) is True
+    assert source_uses_heavy_headers(plain) is False
+    with_comment = b"// hello\n/* block */\n#include <bits/stdc++.h>\nint main() {}\n"
+    assert source_supports_pch(with_comment) is True
+    macro_first = b"#define X 1\n#include <bits/stdc++.h>\nint main() {}\n"
+    assert source_supports_pch(macro_first) is False
+    other_include = b"#include <iostream>\n#include <bits/stdc++.h>\n"
+    assert source_supports_pch(other_include) is False
+    heavy = b"#include <bits/stdc++.h>\nint main(){ auto t = std::chrono::seconds(1); }\n"
+    assert source_uses_heavy_headers(heavy) is True
+
+
+def test_parse_depfile_handles_continuations_and_escaped_spaces():
+    text = "main.o: main.cpp C:/work/a\\ b.hpp \\\n C:/work/c.hpp\r\n"
+    assert parse_depfile(text) == ["main.cpp", "C:/work/a b.hpp", "C:/work/c.hpp"]
+
+
+def test_slim_pch_builds_and_compiles(tmp_path):
+    pch_dir = tmp_path / "pch"
+    cancel = threading.Event()
+    include_dir = ensure_pch("g++", FLAGS, pch_dir, cancel, slim=True)
+    assert include_dir is not None
+    assert pch_ready("g++", FLAGS, pch_dir, slim=True) is True
+    _dir, slim_gch, _ = pch_paths("g++", FLAGS, pch_dir, slim=True)
+    assert slim_gch.is_file()
+
+    request = make_request(
+        tmp_path,
+        '#include <bits/stdc++.h>\nusing namespace std;\nint main(){ vector<int> v{2,1}; sort(v.begin(), v.end()); cout << v[0]; }\n',
+    )
+    from dataclasses import replace
+
+    request = replace(request, pch_dir=pch_dir, slim_pch=True)
+    result = execute(request)
+    assert result.status == STATUS_OK, result.stderr
+    assert result.stdout.strip() == "1"
+
+
+def test_slim_pch_falls_back_for_heavy_headers(tmp_path):
+    pch_dir = tmp_path / "pch"
+    cancel = threading.Event()
+    assert ensure_pch("g++", FLAGS, pch_dir, cancel, slim=True) is not None
+    request = make_request(
+        tmp_path,
+        "#include <bits/stdc++.h>\nint main(){ auto d = std::chrono::milliseconds(5); return d.count() == 5 ? 0 : 1; }\n",
+    )
+    from dataclasses import replace
+
+    request = replace(request, pch_dir=pch_dir, slim_pch=True)
+    result = execute(request)
+    assert result.status == STATUS_OK, result.stderr
+    assert pch_ready("g++", FLAGS, pch_dir, slim=False) is True
+
+
+def test_binary_cache_hits_and_reuses_stdin(tmp_path):
+    cache_dir = tmp_path / "cache"
+    request = make_request(tmp_path, SUM_PROGRAM, stdin_text="3\n1 2 3\n")
+    from dataclasses import replace
+
+    request = replace(request, cache_dir=cache_dir)
+    first = execute(request)
+    assert first.status == STATUS_OK, first.stderr
+    assert first.cache_hit is False
+    assert list(cache_dir.glob("*.json"))
+
+    second = execute(replace(request, stdin_text="2\n10 20\n"))
+    assert second.status == STATUS_OK, second.stderr
+    assert second.cache_hit is True
+    assert second.compile_ms == 0
+    assert second.stdout.strip() == "30"
+
+
+def test_binary_cache_invalidates_when_local_header_changes(tmp_path):
+    cache_dir = tmp_path / "cache"
+    header = tmp_path / "value.hpp"
+    header.write_text("#define VALUE 1\n", encoding="utf-8")
+    source = '#include "value.hpp"\n#include <iostream>\nint main(){ std::cout << VALUE; }\n'
+    request = make_request(tmp_path, source)
+    from dataclasses import replace
+
+    request = replace(request, cache_dir=cache_dir)
+    first = execute(request)
+    assert first.status == STATUS_OK, first.stderr
+    assert first.stdout.strip() == "1"
+    assert first.cache_hit is False
+
+    time.sleep(0.02)
+    header.write_text("#define VALUE 2\n", encoding="utf-8")
+    second = execute(request)
+    assert second.status == STATUS_OK, second.stderr
+    assert second.cache_hit is False
+    assert second.stdout.strip() == "2"
+
+
+def test_binary_cache_lru_prunes_old_entries(tmp_path):
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    for index in range(4):
+        key = f"key{index}"
+        meta = cache_dir / f"{key}.json"
+        binary = cache_binary_path(cache_dir, key)
+        meta.write_text("{}", encoding="utf-8")
+        binary.write_text("bin", encoding="utf-8")
+        stamp = 1_000_000_000 + index * 10
+        os.utime(meta, (stamp, stamp))
+        os.utime(binary, (stamp, stamp))
+    prune_binary_cache(cache_dir, keep=2, keep_key="key0")
+    names = {p.name for p in cache_dir.iterdir()}
+    assert "key0.json" in names and "key3.json" in names
+    assert "key1.json" not in names and "key2.json" not in names

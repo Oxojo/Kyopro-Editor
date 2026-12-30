@@ -490,6 +490,34 @@ def test_run_shortcut_is_ctrl_enter(window):
     assert "F5" not in window._run_button.text()
 
 
+def test_save_with_run_reason_skips_unchanged_files(window, tmp_path, monkeypatch):
+    import kyopro_editor.main_window as main_window_module
+
+    source = tmp_path / "main.cpp"
+    write_text_atomic(source, "int main() { return 0; }\n")
+    assert window.open_file(source) is True
+    window.stdin_edit.setPlainText("hello\n")
+    window._save_stdin()
+
+    writes: list[object] = []
+    original_write = main_window_module.write_text_atomic
+
+    def tracking_write(path, text):
+        writes.append(path)
+        original_write(path, text)
+
+    monkeypatch.setattr(main_window_module, "write_text_atomic", tracking_write)
+    assert window._flush_before_run(window.active_doc) is True
+    assert writes == []
+
+    # An external modification must still be detected for "run".
+    source.write_text("int main() { return 9; }\n", encoding="utf-8")
+    future = time.time() + 30
+    os.utime(source, (future, future))
+    assert window.save_document(window.active_doc, reason="run") is False
+    assert window.conflict is True
+
+
 @needs_gpp
 def test_run_pipeline_updates_ui(qapp, window):
     window.new_file()
@@ -507,3 +535,29 @@ def test_run_pipeline_updates_ui(qapp, window):
     assert "正常終了" in window._status_value.text()
     assert window.output_edit.toPlainText().strip() == "6"
     assert "ms" in window._time_value.text()
+
+
+@needs_gpp
+def test_run_pipeline_uses_binary_cache_on_second_run(qapp, window):
+    window.new_file()
+    replace_editor_text(window, SUM_PROGRAM)
+    window.stdin_edit.setPlainText("3\n1 2 3\n")
+
+    def run_and_wait() -> None:
+        window._start_run()
+        deadline = time.time() + 60
+        while window.running and time.time() < deadline:
+            qapp.processEvents()
+            time.sleep(0.01)
+        qapp.processEvents()
+        assert not window.running
+
+    run_and_wait()
+    assert "正常終了" in window._status_value.text()
+    assert window.output_edit.toPlainText().strip() == "6"
+
+    window.stdin_edit.setPlainText("2\n10 20\n")
+    run_and_wait()
+    assert "正常終了" in window._status_value.text()
+    assert window.output_edit.toPlainText().strip() == "30"
+    assert "キャッシュ使用" in window._time_value.text()

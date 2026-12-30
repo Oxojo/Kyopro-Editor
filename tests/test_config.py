@@ -34,6 +34,9 @@ def test_defaults(paths):
     assert config.libraries_enabled is False
     assert config.libraries == []
     assert config.use_pch is True
+    assert config.slim_pch is True
+    assert config.cache_binaries is True
+    assert config.is_fast_profile is False
     assert config.last_opened_file == ""
     assert (config.window_width, config.window_height) == (1200, 800)
 
@@ -74,6 +77,8 @@ def test_save_load_roundtrip(paths):
     config.indent_with_tabs = False
     config.live_lint = False
     config.ligatures = False
+    config.slim_pch = False
+    config.cache_binaries = False
     config.set_window_size(1440, 900)
     config.last_opened_file = str(paths.root / "a.cpp")
     config.save()
@@ -90,6 +95,8 @@ def test_save_load_roundtrip(paths):
     assert reloaded.indent_with_tabs is False
     assert reloaded.live_lint is False
     assert reloaded.ligatures is False
+    assert reloaded.slim_pch is False
+    assert reloaded.cache_binaries is False
     assert reloaded.window_width == 1440
     assert reloaded.last_opened_file.endswith("a.cpp")
 
