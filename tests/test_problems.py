@@ -295,6 +295,88 @@ def test_fetch_problem_reports_unavailable_page(monkeypatch):
     assert "取得できませんでした" in str(excinfo.value)
 
 
+class _FakeHeaders:
+    def get_content_charset(self):
+        return "utf-8"
+
+
+class _FakeResponse:
+    headers = _FakeHeaders()
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self, _limit: int) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def _clear_cookie_env(monkeypatch) -> None:
+    for env_name, file_env_name in (
+        ("KYOPRO_EDITOR_ATCODER_COOKIE", "KYOPRO_EDITOR_ATCODER_COOKIE_FILE"),
+        (
+            "KYOPRO_EDITOR_CODEFORCES_COOKIE",
+            "KYOPRO_EDITOR_CODEFORCES_COOKIE_FILE",
+        ),
+    ):
+        monkeypatch.delenv(env_name, raising=False)
+        monkeypatch.delenv(file_env_name, raising=False)
+
+
+def test_fetch_problem_uses_cookie_env_only_for_target_host(monkeypatch):
+    _clear_cookie_env(monkeypatch)
+    monkeypatch.setenv(
+        "KYOPRO_EDITOR_ATCODER_COOKIE", "Cookie: REVEL_SESSION=atcoder-secret"
+    )
+    monkeypatch.setenv(
+        "KYOPRO_EDITOR_CODEFORCES_COOKIE", "JSESSIONID=cf-secret"
+    )
+    captured: list[tuple[str, str | None]] = []
+
+    def fake_urlopen(request, timeout=0):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured.append((request.full_url, headers.get("cookie")))
+        if "atcoder.jp" in request.full_url:
+            return _FakeResponse(ATCODER_HTML.encode("utf-8"))
+        return _FakeResponse(CODEFORCES_HTML.encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    fetch_problem("https://atcoder.jp/contests/abc123/tasks/abc123_a")
+    assert captured[-1] == (
+        "https://atcoder.jp/contests/abc123/tasks/abc123_a",
+        "REVEL_SESSION=atcoder-secret",
+    )
+    fetch_problem("https://codeforces.com/contest/1234/problem/A")
+    assert captured[-1][1] == "JSESSIONID=cf-secret"
+    assert "atcoder-secret" not in (captured[-1][1] or "")
+
+
+def test_fetch_problem_cookie_file_and_not_leaked_on_error(monkeypatch, tmp_path):
+    _clear_cookie_env(monkeypatch)
+    cookie_file = tmp_path / "atcoder_cookie.txt"
+    cookie_file.write_text("REVEL_SESSION=file-secret\n", encoding="utf-8")
+    monkeypatch.setenv(
+        "KYOPRO_EDITOR_ATCODER_COOKIE_FILE", str(cookie_file)
+    )
+    captured: list[tuple[str, str | None]] = []
+
+    def fake_urlopen(request, timeout=0):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured.append((request.full_url, headers.get("cookie")))
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    with pytest.raises(ProblemError) as excinfo:
+        fetch_problem("https://atcoder.jp/contests/abc123/tasks/abc123_a")
+    assert captured[-1][1] == "REVEL_SESSION=file-secret"
+    assert "file-secret" not in str(excinfo.value)
+
+
 def test_parse_codeforces_problem():
     problem = parse_problem(
         CODEFORCES_HTML, "https://codeforces.com/contest/1234/problem/A"

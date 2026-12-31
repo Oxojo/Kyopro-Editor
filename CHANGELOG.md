@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.7
+
+- Support optional authenticated problem fetching via session cookies supplied
+  through environment variables:
+  - `KYOPRO_EDITOR_ATCODER_COOKIE` / `KYOPRO_EDITOR_ATCODER_COOKIE_FILE`
+  - `KYOPRO_EDITOR_CODEFORCES_COOKIE` / `KYOPRO_EDITOR_CODEFORCES_COOKIE_FILE`
+  Cookies are sent only to the matching host, never stored or logged, and are
+  useful for login-required / ongoing contest problem pages when the browser
+  extension is not used.
+
 ## 1.8.6
 
 - AtCoder: when a contest reuses a past task (e.g. AtCoder Daily Training

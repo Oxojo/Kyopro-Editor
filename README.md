@@ -199,6 +199,32 @@ AtCoder / Codeforces の問題ページからサンプルケースを取得し�
    - 受信サーバーは `127.0.0.1` のみにバインドし、AtCoder / Codeforces の問題 URL 以外は拒否します。
    - 拡張を更新した場合は `chrome://extensions` で拡張の再読み込み（更新）を行ってください。
 
+#### ログインが必要なページを環境変数の Cookie で取得する
+
+ブラウザ拡張を使わずに URL インポートでログイン必須ページ（AtCoder の開催中コンテストなど）を取得したい場合は、環境変数でセッション Cookie を渡せます。
+
+```powershell
+# PowerShell の例（AtCoder）
+$env:KYOPRO_EDITOR_ATCODER_COOKIE = "REVEL_SESSION=..."
+.\dist\KyoproEditor.exe
+
+# Codeforces の場合
+$env:KYOPRO_EDITOR_CODEFORCES_COOKIE = "JSESSIONID=...; cf_clearance=..."
+.\dist\KyoproEditor.exe
+```
+
+または Cookie 文字列を書いたファイルのパスを指定することもできます。
+
+```powershell
+$env:KYOPRO_EDITOR_ATCODER_COOKIE_FILE = "$HOME\.kyopro_editor\atcoder_cookie.txt"
+$env:KYOPRO_EDITOR_CODEFORCES_COOKIE_FILE = "$HOME\.kyopro_editor\codeforces_cookie.txt"
+```
+
+- 値は `Cookie:` ヘッダーと同等です（`Cookie:` の接頭辞が付いていても外して使われます）。ブラウザの DevTools → Network で問題ページのリクエストヘッダー `Cookie` をコピーして設定してください。
+- Cookie は **設定したホスト（AtCoder なら atcoder.jp、Codeforces なら codeforces.com）へのリクエストにだけ** 送信されます。アプリが保存したりログに出力したりすることはありません。
+- セッション Cookie はログイン資格情報そのものです。他人と共有せず、漏洩した場合はブラウザでログアウトして再ログインしてください。有効期限が切れた場合は取り直してください。
+- ブラウザ拡張（方法 2）を使う場合は Cookie をコピーする必要はありません（拡張がブラウザのセッションをそのまま利用します）。
+
 #### 方法 3: 拡張なしの自動検出（Windows）
 
 - アプリは 1.2 秒ごとにフォアグラウンドのブラウザを確認し、ウィンドウタイトルとブラウザのローカル履歴（Chrome / Edge / Brave / Vivaldi / Opera / Firefox）から現在の問題 URL を特定します。

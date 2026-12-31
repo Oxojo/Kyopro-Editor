@@ -6,11 +6,13 @@ import difflib
 import html
 import json
 import math
+import os
 import re
 import shutil
 import tempfile
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -38,6 +40,16 @@ USER_AGENT = (
     "Chrome/120.0 Safari/537.36 KyoproEditor/1.8"
 )
 MAX_PAGE_BYTES = 4 * 1024 * 1024
+COOKIE_ENV_VARS: dict[str, tuple[str, str]] = {
+    "atcoder": (
+        "KYOPRO_EDITOR_ATCODER_COOKIE",
+        "KYOPRO_EDITOR_ATCODER_COOKIE_FILE",
+    ),
+    "codeforces": (
+        "KYOPRO_EDITOR_CODEFORCES_COOKIE",
+        "KYOPRO_EDITOR_CODEFORCES_COOKIE_FILE",
+    ),
+}
 
 VERDICT_AC = "AC"
 VERDICT_WA = "WA"
@@ -529,16 +541,60 @@ def fetch_url_candidates(url: str) -> list[str]:
     return candidates
 
 
+def _cookie_platform_for_url(url: str) -> str | None:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host == "atcoder.jp" or host.endswith(".atcoder.jp"):
+        return "atcoder"
+    if (
+        host == "codeforces.com"
+        or host.endswith(".codeforces.com")
+        or host == "codeforces.russia.ru"
+    ):
+        return "codeforces"
+    return None
+
+
+def _cookie_header_for_url(url: str) -> str | None:
+    """Read an optional session Cookie header from an environment variable.
+
+    Only the cookie for the target host is ever sent; the value is never
+    logged or stored by the application.
+    """
+    platform = _cookie_platform_for_url(url)
+    if platform is None:
+        return None
+    env_name, file_env_name = COOKIE_ENV_VARS[platform]
+    value = os.environ.get(env_name, "").strip()
+    if not value:
+        cookie_file = os.environ.get(file_env_name, "").strip()
+        if cookie_file:
+            try:
+                value = Path(cookie_file).expanduser().read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError:
+                value = ""
+    if not value:
+        return None
+    value = "; ".join(
+        line.strip() for line in value.splitlines() if line.strip()
+    )
+    if value.lower().startswith("cookie:"):
+        value = value[7:].strip()
+    return value or None
+
+
 def fetch_problem(url: str, timeout: float = 20.0) -> Problem:
     canonical = canonical_problem_url(url)
     if canonical is None:
         raise ProblemError("AtCoder または Codeforces の問題 URL ではありません。")
     last_error = "問題ページを取得できませんでした"
     for fetch_url in fetch_url_candidates(url):
-        request = urllib.request.Request(
-            fetch_url,
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"},
-        )
+        headers = {"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"}
+        cookie = _cookie_header_for_url(fetch_url)
+        if cookie:
+            headers["Cookie"] = cookie
+        request = urllib.request.Request(fetch_url, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 raw = response.read(MAX_PAGE_BYTES)
