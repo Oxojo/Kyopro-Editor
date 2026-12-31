@@ -8,6 +8,7 @@ from kyopro_editor.problems import (
     Problem,
     ProblemError,
     SampleCase,
+    _parse_error_tolerances,
     canonical_problem_url,
     detect_platform,
     judge_result,
@@ -175,6 +176,60 @@ def test_parse_problem_errors_when_no_samples_and_bad_url():
         parse_problem(ATCODER_HTML, "https://example.com/x")
 
 
+def test_parse_error_tolerances_from_statements():
+    atcoder_html = (
+        "<html><body>"
+        "<p>真の解との絶対誤差または相対誤差が <var>10^{-6}</var> 以下のとき正解と判定される。</p>"
+        "<p>Your answer is considered correct if the absolute or relative error "
+        "from the true answer is at most <var>10^{-6}</var>.</p>"
+        "</body></html>"
+    )
+    absolute, relative = _parse_error_tolerances(atcoder_html)
+    assert absolute == pytest.approx(1e-6)
+    assert relative == pytest.approx(1e-6)
+
+    html_sup = "<p>Absolute or relative error should not exceed 10<sup>-6</sup>.</p>"
+    absolute, relative = _parse_error_tolerances(html_sup)
+    assert absolute == pytest.approx(1e-6)
+    assert relative == pytest.approx(1e-6)
+
+    html_abs = "<p>The absolute error must be at most 1e-9.</p>"
+    assert _parse_error_tolerances(html_abs) == (pytest.approx(1e-9), None)
+
+    html_rel = "<p>The relative error must not exceed 10^{-5}.</p>"
+    absolute, relative = _parse_error_tolerances(html_rel)
+    assert absolute is None
+    assert relative == pytest.approx(1e-5)
+
+    html_product = "<p>Absolute error must be at most 1.5 × 10^{-6}.</p>"
+    absolute, _relative = _parse_error_tolerances(html_product)
+    assert absolute == pytest.approx(1.5e-6)
+
+
+def test_parse_atcoder_problem_extracts_tolerance():
+    html = ATCODER_HTML.replace(
+        "<p>Time Limit: 2 sec / Memory Limit: 1024 MB</p>",
+        "<p>Time Limit: 2 sec / Memory Limit: 1024 MB</p>"
+        "<p>Your answer is considered correct if the absolute or relative error "
+        "is at most <var>10^{-6}</var>.</p>",
+    )
+    problem = parse_problem(html, "https://atcoder.jp/contests/abc123/tasks/abc123_a")
+    assert problem.absolute_error == pytest.approx(1e-6)
+    assert problem.relative_error == pytest.approx(1e-6)
+    assert "許容誤差" in problem.limit_text
+
+
+def test_parse_codeforces_problem_extracts_tolerance():
+    html = CODEFORCES_HTML.replace(
+        "<p>Add them.</p>",
+        "<p>Your answer is considered correct if the absolute or relative error "
+        "does not exceed 10<sup>-6</sup>.</p>",
+    )
+    problem = parse_problem(html, "https://codeforces.com/contest/1234/problem/A")
+    assert problem.absolute_error == pytest.approx(1e-6)
+    assert problem.relative_error == pytest.approx(1e-6)
+
+
 def test_output_normalization_and_diff():
     assert normalize_output("1  \r\n2\t\n\n") == "1\n2"
     assert outputs_match("3\n", "3")
@@ -182,6 +237,67 @@ def test_output_normalization_and_diff():
     assert not outputs_match("1  2", "1 2")
     assert output_diff("3", "4")
     assert not output_diff("3\n", "3")
+
+
+def test_outputs_match_with_tolerance():
+    expected = "3.141592653589793"
+    assert not outputs_match("3.141592654", expected)
+    assert outputs_match(
+        "3.141592654",
+        expected,
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    assert outputs_match(
+        "3.14",
+        expected,
+        absolute_error=1e-2,
+        relative_error=None,
+    )
+    assert not outputs_match(
+        "3.14",
+        expected,
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    # Relative tolerance is scaled by max(1, |expected|).
+    assert outputs_match(
+        "1000000.5",
+        "1000000",
+        absolute_error=None,
+        relative_error=1e-6,
+    )
+    assert not outputs_match(
+        "1000002",
+        "1000000",
+        absolute_error=None,
+        relative_error=1e-6,
+    )
+    # Non-numeric tokens must still match exactly, extra tokens are rejected.
+    assert outputs_match(
+        "3.0000001\nYes\n",
+        "3\nYes\n",
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    assert not outputs_match(
+        "3\nNo\n",
+        "3\nYes\n",
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    assert not outputs_match(
+        "3\nYes\nextra",
+        "3\nYes",
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    assert not outputs_match(
+        "3.0",
+        "3.0 4.0",
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
 
 
 def test_judge_result_verdicts():
@@ -193,6 +309,20 @@ def test_judge_result_verdicts():
     assert judge_result(0, RunResult(STATUS_CE, stderr="err", compile_ms=10), sample).verdict == "CE"
     assert judge_result(0, RunResult(STATUS_ERROR, message="no g++"), sample).verdict == "ERR"
 
+    pi_sample = SampleCase("Sample 1", "2", "3.141592653589793")
+    actual = RunResult(STATUS_OK, stdout="3.141592654\n", elapsed_ms=5)
+    assert judge_result(0, actual, pi_sample).verdict == "WA"
+    assert (
+        judge_result(
+            0,
+            actual,
+            pi_sample,
+            absolute_error=1e-6,
+            relative_error=1e-6,
+        ).verdict
+        == "AC"
+    )
+
 
 def test_save_and_load_problem_roundtrip(tmp_path):
     problem = Problem(
@@ -203,11 +333,15 @@ def test_save_and_load_problem_roundtrip(tmp_path):
         samples=(SampleCase("Sample 1", "1 2", "3"),),
         time_limit_ms=2000,
         memory_limit_mb=1024,
+        absolute_error=1e-6,
+        relative_error=1e-6,
     )
     target = save_problem(tmp_path / "prob", problem)
     assert target.name == ".kyopro_tests.json"
     raw = json.loads(target.read_text(encoding="utf-8"))
     assert raw["samples"][0]["output"] == "3"
+    assert raw["absolute_error"] == 1e-6
+    assert raw["relative_error"] == 1e-6
     loaded = load_problem(tmp_path / "prob")
     assert loaded == problem
     assert load_problem(tmp_path / "missing") is None

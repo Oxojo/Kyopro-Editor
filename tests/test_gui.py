@@ -723,6 +723,51 @@ def test_sample_run_reports_ac_and_wa(qapp, window):
 
 
 @needs_gpp
+def test_sample_run_uses_error_tolerance(qapp, window):
+    from kyopro_editor.problems import Problem, SampleCase, save_problem
+
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc449/tasks/abc449_a",
+        title="A - Pi",
+        slug="abc449_a",
+        samples=(
+            SampleCase("Sample 1", "2", "3.141592653589793"),
+            SampleCase("Sample 2", "7", "38.48451000647496"),
+        ),
+        time_limit_ms=2000,
+        memory_limit_mb=1024,
+        absolute_error=1e-6,
+        relative_error=1e-6,
+    )
+    directory = window.paths.problems_dir / "atcoder" / "abc449_a"
+    save_problem(directory, problem)
+    write_text_atomic(
+        directory / "main.cpp",
+        "#include <bits/stdc++.h>\n"
+        "using namespace std;\n"
+        "int main(){ double d; cin >> d; cout << fixed << setprecision(9) << d * d * 3.141592653589793 / 4.0 << '\\n'; }\n",
+    )
+    assert window._set_folder(directory) is True
+    assert window.open_file(directory / "main.cpp") is True
+    assert window._problem.absolute_error == 1e-6
+    assert "許容誤差" in window._problem_label.text()
+
+    window._start_sample_run()
+    deadline = time.time() + 60
+    while time.time() < deadline and (
+        window._sample_running or window._sample_worker is not None
+    ):
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+
+    assert window._sample_outcomes[0].verdict == "AC"
+    assert window._sample_outcomes[1].verdict == "AC"
+    assert window._status_value.text().startswith("サンプル: 2/2 AC")
+
+
+@needs_gpp
 def test_run_pipeline_uses_binary_cache_on_second_run(qapp, window):
     window.new_file()
     replace_editor_text(window, SUM_PROGRAM)

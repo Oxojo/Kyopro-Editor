@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.2
+
+- Parse absolute / relative error tolerances from AtCoder and Codeforces
+  statements (`10^{-6}`, `1e-6`, `10<sup>-6</sup>`, Japanese and English
+  wording) and store them in the problem definition.
+- Judge numeric output tokens within the problem's tolerance:
+  `|actual - expected| <= absolute_error` or
+  `|actual - expected| <= relative_error * max(1, |expected|)`.
+  Non-numeric tokens are still compared exactly.
+- Show the tolerance in the problem header (`許容誤差 1e-06`).
+
 ## 1.8.1
 
 - Add a user-editable new-file template stored at `~/.kyopro_editor/template.cpp`.

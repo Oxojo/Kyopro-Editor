@@ -2085,6 +2085,8 @@ class MainWindow(QMainWindow):
             self._problem.samples,
             timeout_ms=timeout_ms,
             parent=self,
+            absolute_error=self._problem.absolute_error,
+            relative_error=self._problem.relative_error,
         )
         worker.case_finished.connect(self._on_sample_case_finished)
         worker.completed.connect(self._on_samples_finished)

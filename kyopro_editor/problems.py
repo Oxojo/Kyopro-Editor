@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import html
 import json
+import math
 import re
 import shutil
 import tempfile
@@ -68,6 +69,8 @@ class Problem:
     samples: tuple[SampleCase, ...]
     time_limit_ms: int | None = None
     memory_limit_mb: int | None = None
+    absolute_error: float | None = None
+    relative_error: float | None = None
 
     @property
     def limit_text(self) -> str:
@@ -77,6 +80,12 @@ class Problem:
             parts.append(f"制限時間 {seconds:g} 秒")
         if self.memory_limit_mb:
             parts.append(f"メモリ {self.memory_limit_mb} MB")
+        if self.absolute_error is not None and self.relative_error is not None:
+            parts.append(f"許容誤差 {self.absolute_error:g}")
+        elif self.absolute_error is not None:
+            parts.append(f"絶対誤差 {self.absolute_error:g}")
+        elif self.relative_error is not None:
+            parts.append(f"相対誤差 {self.relative_error:g}")
         return " / ".join(parts)
 
 
@@ -136,6 +145,90 @@ def _memory_mb(value: str, unit: str) -> int:
     if lowered.startswith("k"):
         return max(1, number // 1024)
     return number
+
+
+_SUPERSCRIPT_TRANSLATION = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_TOLERANCE_TOKEN_RE = re.compile(
+    r"10\s*\^\s*\{?\s*(?P<exp10>[+\-]?\s*\d+)\s*\}?"
+    r"|(?P<mantissa>\d+(?:\.\d+)?|\.\d+)\s*[eE]\s*(?P<exp>[+\-]?\s*\d+)"
+    r"|(?P<decimal>\d+\.\d+|\.\d+)"
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？])|(?<=[.!?])(?=\s)|\n+")
+
+
+def _tolerance_text(html_text: str) -> str:
+    text = re.sub(r"(?is)<sup[^>]*>(.*?)</sup>", r"^\1", html_text)
+    text = _plain_text(text)
+    text = text.translate(_SUPERSCRIPT_TRANSLATION)
+    text = (
+        text.replace("−", "-")
+        .replace("–", "-")
+        .replace("－", "-")
+    )
+    # Turn "1.5 × 10^-6" / "1.5 * 10^{-6}" into "1.5e-6".
+    text = re.sub(
+        r"(\d+(?:\.\d+)?|\.\d+)\s*[x×*]\s*10\s*\^\s*\{?\s*([+\-]?\s*\d+)\s*\}?",
+        lambda m: f"{m.group(1)}e{m.group(2).replace(' ', '')}",
+        text,
+    )
+    return text
+
+
+def _parse_error_tolerances(
+    html_text: str,
+) -> tuple[float | None, float | None]:
+    """Extract absolute/relative error tolerances from the statement text."""
+    absolute: float | None = None
+    relative: float | None = None
+    text = _tolerance_text(html_text)
+    for sentence in _SENTENCE_SPLIT_RE.split(text):
+        if not sentence or not re.search(r"error|誤差", sentence, re.IGNORECASE):
+            continue
+        abs_keyword = bool(re.search(r"absolute|絶対", sentence, re.IGNORECASE))
+        rel_keyword = bool(re.search(r"relative|相対", sentence, re.IGNORECASE))
+        if not abs_keyword and not rel_keyword:
+            continue
+        scientific: list[float] = []
+        decimals: list[float] = []
+        for match in _TOLERANCE_TOKEN_RE.finditer(sentence):
+            try:
+                if match.group("exp10") is not None:
+                    exponent = int(match.group("exp10").replace(" ", ""))
+                    scientific.append(10.0 ** exponent)
+                elif match.group("mantissa") is not None:
+                    mantissa = match.group("mantissa")
+                    exponent = int(match.group("exp").replace(" ", ""))
+                    scientific.append(float(f"{mantissa}e{exponent}"))
+                else:
+                    decimals.append(float(match.group("decimal")))
+            except (ValueError, OverflowError):
+                continue
+        tolerance: float | None = None
+        for value in scientific:
+            if 0.0 < value <= 1.0:
+                tolerance = value
+                break
+        if tolerance is None:
+            for value in decimals:
+                if 0.0 < value < 0.1:
+                    tolerance = value
+                    break
+        if tolerance is None:
+            continue
+        if abs_keyword and rel_keyword:
+            if absolute is None:
+                absolute = tolerance
+            if relative is None:
+                relative = tolerance
+        elif abs_keyword:
+            if absolute is None:
+                absolute = tolerance
+        else:
+            if relative is None:
+                relative = tolerance
+        if absolute is not None and relative is not None:
+            break
+    return absolute, relative
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +364,7 @@ def _parse_atcoder(html_text: str, url: str) -> Problem:
         if memory_match
         else None
     )
+    absolute_error, relative_error = _parse_error_tolerances(html_text)
 
     if not title:
         title = _problem_slug(url)
@@ -282,6 +376,8 @@ def _parse_atcoder(html_text: str, url: str) -> Problem:
         samples=samples,
         time_limit_ms=time_limit_ms,
         memory_limit_mb=memory_limit_mb,
+        absolute_error=absolute_error,
+        relative_error=relative_error,
     )
 
 
@@ -374,6 +470,7 @@ def _parse_codeforces(html_text: str, url: str) -> Problem:
         if memory_match
         else None
     )
+    absolute_error, relative_error = _parse_error_tolerances(html_text)
     return Problem(
         platform="codeforces",
         url=url,
@@ -382,6 +479,8 @@ def _parse_codeforces(html_text: str, url: str) -> Problem:
         samples=tuple(samples),
         time_limit_ms=time_limit_ms,
         memory_limit_mb=memory_limit_mb,
+        absolute_error=absolute_error,
+        relative_error=relative_error,
     )
 
 
@@ -430,6 +529,8 @@ def problem_to_dict(problem: Problem) -> dict:
         "slug": problem.slug,
         "time_limit_ms": problem.time_limit_ms,
         "memory_limit_mb": problem.memory_limit_mb,
+        "absolute_error": problem.absolute_error,
+        "relative_error": problem.relative_error,
         "samples": [
             {"name": sample.name, "input": sample.input, "output": sample.output}
             for sample in problem.samples
@@ -471,6 +572,18 @@ def problem_from_dict(data: dict) -> Problem:
             if isinstance(data.get("memory_limit_mb"), (int, float))
             else None
         ),
+        absolute_error=(
+            float(data["absolute_error"])
+            if isinstance(data.get("absolute_error"), (int, float))
+            and not isinstance(data.get("absolute_error"), bool)
+            else None
+        ),
+        relative_error=(
+            float(data["relative_error"])
+            if isinstance(data.get("relative_error"), (int, float))
+            and not isinstance(data.get("relative_error"), bool)
+            else None
+        ),
     )
 
 
@@ -509,8 +622,57 @@ def normalize_output(text: str) -> str:
     return "\n".join(lines)
 
 
-def outputs_match(actual: str, expected: str) -> bool:
-    return normalize_output(actual) == normalize_output(expected)
+_OUTPUT_NUMBER_RE = re.compile(
+    r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
+)
+
+
+def _parse_output_number(token: str) -> float | None:
+    if not _OUTPUT_NUMBER_RE.match(token):
+        return None
+    try:
+        value = float(token)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def outputs_match(
+    actual: str,
+    expected: str,
+    *,
+    absolute_error: float | None = None,
+    relative_error: float | None = None,
+) -> bool:
+    expected_norm = normalize_output(expected)
+    actual_norm = normalize_output(actual)
+    if absolute_error is None and relative_error is None:
+        return actual_norm == expected_norm
+    expected_tokens = expected_norm.split()
+    actual_tokens = actual_norm.split()
+    if len(expected_tokens) != len(actual_tokens):
+        return False
+    for expected_token, actual_token in zip(expected_tokens, actual_tokens):
+        expected_number = _parse_output_number(expected_token)
+        if expected_number is None:
+            if actual_token != expected_token:
+                return False
+            continue
+        actual_number = _parse_output_number(actual_token)
+        if actual_number is None:
+            return False
+        difference = abs(actual_number - expected_number)
+        if difference == 0.0:
+            continue
+        if absolute_error is not None and difference <= absolute_error:
+            continue
+        if (
+            relative_error is not None
+            and difference <= relative_error * max(1.0, abs(expected_number))
+        ):
+            continue
+        return False
+    return True
 
 
 def output_diff(actual: str, expected: str) -> str:
@@ -528,7 +690,14 @@ def output_diff(actual: str, expected: str) -> str:
     return "\n".join(diff)
 
 
-def judge_result(index: int, result: RunResult, sample: SampleCase) -> CaseOutcome:
+def judge_result(
+    index: int,
+    result: RunResult,
+    sample: SampleCase,
+    *,
+    absolute_error: float | None = None,
+    relative_error: float | None = None,
+) -> CaseOutcome:
     outcome = CaseOutcome(
         index=index,
         verdict=VERDICT_ERROR,
@@ -556,7 +725,14 @@ def judge_result(index: int, result: RunResult, sample: SampleCase) -> CaseOutco
         outcome.verdict = VERDICT_ERROR
     elif result.status == STATUS_OK:
         outcome.verdict = (
-            VERDICT_AC if outputs_match(result.stdout, sample.output) else VERDICT_WA
+            VERDICT_AC
+            if outputs_match(
+                result.stdout,
+                sample.output,
+                absolute_error=absolute_error,
+                relative_error=relative_error,
+            )
+            else VERDICT_WA
         )
     return outcome
 
@@ -594,11 +770,16 @@ class SampleRunWorker(QThread):
         samples: tuple[SampleCase, ...],
         timeout_ms: int | None = None,
         parent=None,
+        *,
+        absolute_error: float | None = None,
+        relative_error: float | None = None,
     ) -> None:
         super().__init__(parent)
         self.request = request
         self.samples = samples
         self.timeout_ms = timeout_ms
+        self.absolute_error = absolute_error
+        self.relative_error = relative_error
         self.outcomes: list[CaseOutcome] = []
         self._cancel = threading.Event()
 
@@ -631,7 +812,13 @@ class SampleRunWorker(QThread):
                     ),
                 )
                 result = execute(request, self._cancel)
-                outcome = judge_result(index, result, sample)
+                outcome = judge_result(
+                    index,
+                    result,
+                    sample,
+                    absolute_error=self.absolute_error,
+                    relative_error=self.relative_error,
+                )
                 outcomes.append(outcome)
                 self.outcomes = outcomes
                 self.case_finished.emit(outcome)
