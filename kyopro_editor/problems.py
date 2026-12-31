@@ -493,27 +493,60 @@ def parse_problem(html_text: str, url: str) -> Problem:
     return _parse_codeforces(html_text, canonical)
 
 
+def fetch_url_candidates(url: str) -> list[str]:
+    """URLs to try when fetching *url* (keeps both Codeforces URL forms)."""
+    canonical = canonical_problem_url(url)
+    if canonical is None:
+        return []
+    candidates = [canonical]
+    if "codeforces.com" in canonical:
+        match = re.match(
+            r"https://codeforces\.com/problemset/problem/(\d+)/([A-Za-z0-9]+)$",
+            canonical,
+        )
+        if match:
+            contest_id, index = match.groups()
+            contest_url = (
+                f"https://codeforces.com/contest/{contest_id}/problem/{index}"
+            )
+            candidates.append(contest_url)
+    return candidates
+
+
 def fetch_problem(url: str, timeout: float = 20.0) -> Problem:
     canonical = canonical_problem_url(url)
     if canonical is None:
         raise ProblemError("AtCoder または Codeforces の問題 URL ではありません。")
-    request = urllib.request.Request(
-        canonical,
-        headers={"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"},
+    last_error = "問題ページを取得できませんでした"
+    for fetch_url in fetch_url_candidates(url):
+        request = urllib.request.Request(
+            fetch_url,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read(MAX_PAGE_BYTES)
+                charset = response.headers.get_content_charset() or "utf-8"
+        except urllib.error.HTTPError as exc:
+            last_error = f"HTTP {exc.code}"
+            continue
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            last_error = str(exc)
+            continue
+        try:
+            text = raw.decode(charset, errors="replace")
+        except LookupError:
+            text = raw.decode("utf-8", errors="replace")
+        try:
+            return parse_problem(text, canonical)
+        except ProblemError as exc:
+            last_error = str(exc)
+            continue
+    raise ProblemError(
+        "問題ページを取得できませんでした"
+        "（コンテスト開始前・ログインが必要・URL の誤りの可能性があります）: "
+        f"{last_error}"
     )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read(MAX_PAGE_BYTES)
-            charset = response.headers.get_content_charset() or "utf-8"
-    except urllib.error.HTTPError as exc:
-        raise ProblemError(f"問題ページを取得できませんでした (HTTP {exc.code})") from exc
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise ProblemError(f"問題ページを取得できませんでした: {exc}") from exc
-    try:
-        text = raw.decode(charset, errors="replace")
-    except LookupError:
-        text = raw.decode("utf-8", errors="replace")
-    return parse_problem(text, canonical)
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kyopro-editor"
-version = "1.8.3"
+version = "1.8.4"
 description = "Local desktop editor and runner for competitive programming (C++20)"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+import urllib.error
+
 from kyopro_editor.problems import (
     Problem,
     ProblemError,
@@ -11,6 +13,8 @@ from kyopro_editor.problems import (
     _parse_error_tolerances,
     canonical_problem_url,
     detect_platform,
+    fetch_problem,
+    fetch_url_candidates,
     judge_result,
     load_problem,
     normalize_output,
@@ -153,6 +157,87 @@ def test_parse_atcoder_old_style_section_wrapper():
     assert len(problem.samples) == 1
     assert problem.samples[0].input == "15\n10"
     assert problem.samples[0].output == "5"
+
+
+def test_fetch_url_candidates_keep_contest_url():
+    assert fetch_url_candidates(
+        "https://codeforces.com/contest/1234/problem/A"
+    ) == [
+        "https://codeforces.com/problemset/problem/1234/A",
+        "https://codeforces.com/contest/1234/problem/A",
+    ]
+    assert fetch_url_candidates(
+        "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    ) == ["https://atcoder.jp/contests/abc123/tasks/abc123_a"]
+
+
+def test_fetch_problem_falls_back_to_contest_url_during_contest(monkeypatch):
+    requested: list[str] = []
+
+    class _Headers:
+        def get_content_charset(self):
+            return "utf-8"
+
+    class _Response:
+        headers = _Headers()
+
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self, _limit: int) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout=0):
+        url = request.full_url
+        requested.append(url)
+        if "problemset/problem" in url:
+            # During a contest the problemset alias may be unavailable.
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return _Response(CODEFORCES_HTML.encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    problem = fetch_problem("https://codeforces.com/contest/1234/problem/A")
+    assert problem.url == "https://codeforces.com/problemset/problem/1234/A"
+    assert problem.title == "A. Add Numbers"
+    assert requested == [
+        "https://codeforces.com/problemset/problem/1234/A",
+        "https://codeforces.com/contest/1234/problem/A",
+    ]
+
+
+def test_fetch_problem_reports_unavailable_page(monkeypatch):
+    def fake_urlopen(request, timeout=0):
+        return _Response(b"<html><body>Just a moment...</body></html>")
+
+    class _Headers:
+        def get_content_charset(self):
+            return "utf-8"
+
+    class _Response:
+        headers = _Headers()
+
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self, _limit: int) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    with pytest.raises(ProblemError) as excinfo:
+        fetch_problem("https://codeforces.com/contest/1234/problem/A")
+    assert "取得できませんでした" in str(excinfo.value)
 
 
 def test_parse_codeforces_problem():

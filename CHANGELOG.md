@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.4
+
+- Make problem fetching fall back to the Codeforces `/contest/<id>/problem/<index>`
+  URL when `/problemset/problem/<id>/<index>` is unavailable (for example while
+  a contest is running), and show a clearer error when a problem page cannot be
+  fetched (before contest start / login required).
+
 ## 1.8.3
 
 - Compare sample outputs as whitespace-separated tokens (like the AtCoder /
