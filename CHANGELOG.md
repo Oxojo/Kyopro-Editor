@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.6
+
+- AtCoder: when a contest reuses a past task (e.g. AtCoder Daily Training
+  `/contests/adt_all_.../tasks/abc319_a` returning 404 anonymously), fall back
+  to the original contest task page (`/contests/abc319/tasks/abc319_a`).
+
 ## 1.8.5
 
 - Browser extension 1.1.0: capture the current problem page HTML from the

@@ -510,6 +510,22 @@ def fetch_url_candidates(url: str) -> list[str]:
                 f"https://codeforces.com/contest/{contest_id}/problem/{index}"
             )
             candidates.append(contest_url)
+    elif "atcoder.jp" in canonical:
+        # Contests such as AtCoder Daily Training reuse past ABC tasks (e.g.
+        # /contests/adt_all_.../tasks/abc319_a) and may hide them from
+        # anonymous viewers. The same statement is available under the
+        # original contest (abc319) for the task id abc319_a.
+        match = re.match(
+            r"https://atcoder\.jp/contests/([^/]+)/tasks/([^/]+)$",
+            canonical,
+        )
+        if match:
+            contest, task = match.groups()
+            origin, separator, _suffix = task.rpartition("_")
+            if separator and origin and origin != contest:
+                candidates.append(
+                    f"https://atcoder.jp/contests/{origin}/tasks/{task}"
+                )
     return candidates
 
 

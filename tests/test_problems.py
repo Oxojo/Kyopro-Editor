@@ -169,6 +169,12 @@ def test_fetch_url_candidates_keep_contest_url():
     assert fetch_url_candidates(
         "https://atcoder.jp/contests/abc123/tasks/abc123_a"
     ) == ["https://atcoder.jp/contests/abc123/tasks/abc123_a"]
+    assert fetch_url_candidates(
+        "https://atcoder.jp/contests/adt_all_20261231_2/tasks/abc319_a"
+    ) == [
+        "https://atcoder.jp/contests/adt_all_20261231_2/tasks/abc319_a",
+        "https://atcoder.jp/contests/abc319/tasks/abc319_a",
+    ]
 
 
 def test_fetch_problem_falls_back_to_contest_url_during_contest(monkeypatch):
@@ -208,6 +214,55 @@ def test_fetch_problem_falls_back_to_contest_url_during_contest(monkeypatch):
     assert requested == [
         "https://codeforces.com/problemset/problem/1234/A",
         "https://codeforces.com/contest/1234/problem/A",
+    ]
+
+
+def test_fetch_problem_falls_back_to_original_atcoder_task(monkeypatch):
+    requested: list[str] = []
+    original_html = (
+        ATCODER_HTML.replace(
+            "A - Sum Test - AtCoder", "A - Product - AtCoder"
+        )
+    )
+
+    class _Headers:
+        def get_content_charset(self):
+            return "utf-8"
+
+    class _Response:
+        headers = _Headers()
+
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self, _limit: int) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout=0):
+        url = request.full_url
+        requested.append(url)
+        if "adt_all_" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return _Response(original_html.encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    problem = fetch_problem(
+        "https://atcoder.jp/contests/adt_all_20261231_2/tasks/abc319_a"
+    )
+    assert problem.url == (
+        "https://atcoder.jp/contests/adt_all_20261231_2/tasks/abc319_a"
+    )
+    assert problem.slug == "abc319_a"
+    assert problem.samples[0].output == "3"
+    assert requested == [
+        "https://atcoder.jp/contests/adt_all_20261231_2/tasks/abc319_a",
+        "https://atcoder.jp/contests/abc319/tasks/abc319_a",
     ]
 
 
