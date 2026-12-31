@@ -125,6 +125,13 @@ from .snippets import (
     insert_snippet,
     load_snippets,
 )
+from .templates import (
+    DEFAULT_TEMPLATE,
+    ensure_template_file,
+    load_template,
+    render_template,
+    save_template,
+)
 from .theme import (
     DEFAULT_THEME,
     THEME_LABELS,
@@ -139,19 +146,6 @@ SOURCE_FILTER = "C++ ソース (*.cpp *.cc *.cxx *.c *.hpp *.hh *.h);;テキス�
 COMPILABLE_SUFFIXES = {".cpp", ".cc", ".cxx", ".c++", ".c"}
 CPP_SUFFIXES = COMPILABLE_SUFFIXES | {".hpp", ".hh", ".hxx", ".h", ".inl"}
 DRAFT_ACTIVE = "__draft__"
-
-TEMPLATE_BODY = """#include <bits/stdc++.h>
-using namespace std;
-
-int main() {
-\tios::sync_with_stdio(false);
-\tcin.tie(nullptr);
-
-\t
-}
-"""
-_CURSOR_ANCHOR = "\t\n}"
-TEMPLATE_CURSOR = TEMPLATE_BODY.find(_CURSOR_ANCHOR) + 1
 
 SHORTCUT_HELP = """\
 Ctrl+Enter               保存 → コンパイル → 実行
@@ -582,6 +576,17 @@ class MainWindow(QMainWindow):
         self._snippet_file_action = action(
             "スニペット設定を開く (snippets.json)", self._open_snippet_file
         )
+        self._template_save_action = action(
+            "現在の内容を新規ファイルのテンプレートとして保存",
+            self._save_current_as_template,
+        )
+        self._template_open_action = action(
+            "テンプレートファイルを開く (template.cpp)",
+            self._open_template_file,
+        )
+        self._template_reset_action = action(
+            "テンプレートを既定に戻す", self._reset_template
+        )
 
         self._library_add_action = action(
             "ライブラリを追加...", self._add_library
@@ -683,6 +688,10 @@ class MainWindow(QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction(self._snippet_action)
         edit_menu.addAction(self._snippet_file_action)
+        template_menu = edit_menu.addMenu("テンプレート")
+        template_menu.addAction(self._template_save_action)
+        template_menu.addAction(self._template_open_action)
+        template_menu.addAction(self._template_reset_action)
 
         view_menu = menubar.addMenu("表示(&V)")
         view_menu.addAction(self._sidebar_action)
@@ -1634,14 +1643,17 @@ class MainWindow(QMainWindow):
             existing.editor.setFocus()
             return
 
+        template_text, template_cursor = render_template(
+            load_template(self.paths.template_file)
+        )
         doc = self._create_document(
             None,
-            TEMPLATE_BODY,
+            template_text,
             badge_text="○ 新規ファイル",
             badge_kind="muted",
         )
         cursor = doc.editor.textCursor()
-        cursor.setPosition(max(0, min(TEMPLATE_CURSOR, len(TEMPLATE_BODY))))
+        cursor.setPosition(max(0, min(template_cursor, len(template_text))))
         doc.editor.setTextCursor(cursor)
         doc.editor.setFocus()
         self._persist_session_state()
@@ -1886,7 +1898,10 @@ class MainWindow(QMainWindow):
         save_problem(directory, problem)
         solution = directory / "main.cpp"
         if not solution.is_file():
-            write_text_atomic(solution, TEMPLATE_BODY)
+            template_text, _cursor = render_template(
+                load_template(self.paths.template_file)
+            )
+            write_text_atomic(solution, template_text)
         self._set_folder(directory)
         self.open_file(solution)
         self._set_status(
@@ -2753,6 +2768,63 @@ class MainWindow(QMainWindow):
     def _open_snippet_file(self) -> None:
         ensure_snippets_file(self.paths.snippets_file)
         self.open_file(self.paths.snippets_file)
+
+    # ------------------------------------------------------------------
+    # new-file template
+    # ------------------------------------------------------------------
+    def _sync_template_document(self, text: str) -> None:
+        template_path = self.paths.template_file.resolve()
+        template_doc = self._find_document(template_path)
+        if template_doc is None:
+            return
+        if template_doc.editor.toPlainText() != text:
+            template_doc.editor.setPlainText(text)
+        template_doc.editor.document().setModified(False)
+        template_doc.conflict = False
+        if template_path.is_file():
+            template_doc.stamp = file_stamp(template_path)
+            template_doc.set_badge(
+                f"✓ テンプレート保存済み ({stamp_time(template_doc.stamp)})",
+                "saved",
+            )
+        self._refresh_tab_label(template_doc)
+        if template_doc is self._active_doc:
+            self._refresh_active_ui()
+
+    def _save_current_as_template(self) -> bool:
+        doc = self._active_doc
+        if doc is None:
+            self._set_status("テンプレートとして保存する内容がありません", "warn")
+            return False
+        text = doc.editor.toPlainText()
+        try:
+            save_template(self.paths.template_file, text)
+        except OSError as exc:
+            self._show_error(
+                "テンプレートを保存できませんでした",
+                f"{self.paths.template_file}\n\n{exc}",
+            )
+            return False
+        self._sync_template_document(text)
+        self._set_status("新規ファイル用テンプレートを保存しました", "ok")
+        return True
+
+    def _open_template_file(self) -> None:
+        ensure_template_file(self.paths.template_file)
+        self.open_file(self.paths.template_file)
+
+    def _reset_template(self) -> bool:
+        try:
+            save_template(self.paths.template_file, DEFAULT_TEMPLATE)
+        except OSError as exc:
+            self._show_error(
+                "テンプレートを保存できませんでした",
+                f"{self.paths.template_file}\n\n{exc}",
+            )
+            return False
+        self._sync_template_document(DEFAULT_TEMPLATE)
+        self._set_status("テンプレートを既定に戻しました", "ok")
+        return True
 
     # ------------------------------------------------------------------
     # git libraries

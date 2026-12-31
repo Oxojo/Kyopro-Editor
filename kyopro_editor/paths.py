@@ -4,6 +4,9 @@ Everything the editor persists lives below a single directory:
 
     ~/.kyopro_editor/
     |-- config.json
+    |-- snippets.json
+    |-- template.cpp
+    |-- problems/
     |-- autosave/
     |   |-- unsaved_draft.cpp
     |   `-- last_stdin.txt
@@ -62,6 +65,10 @@ class AppPaths:
     @property
     def snippets_file(self) -> Path:
         return self.root / "snippets.json"
+
+    @property
+    def template_file(self) -> Path:
+        return self.root / "template.cpp"
 
     @property
     def libraries_dir(self) -> Path:

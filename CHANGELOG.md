@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.1
+
+- Add a user-editable new-file template stored at `~/.kyopro_editor/template.cpp`.
+  - Edit > テンプレート > 現在の内容を新規ファイルのテンプレートとして保存
+  - Edit > テンプレート > テンプレートファイルを開く (template.cpp)
+  - Edit > テンプレート > テンプレートを既定に戻す
+- New files and imported problem `main.cpp` files now start from the saved
+  template; `$0` in the template positions the cursor.
+
 ## 1.8.0
 
 - Add problem import for AtCoder and Codeforces: fetch a problem URL, parse

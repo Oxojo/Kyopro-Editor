@@ -80,6 +80,58 @@ def test_new_file_uses_template_and_saves_draft(window):
     assert window.paths.draft_file.read_text(encoding="utf-8") == text
 
 
+def test_new_file_uses_saved_template_and_marker(window):
+    from kyopro_editor.templates import save_template
+
+    template = "// my template\nint main() {\n\t$0\n}\n"
+    save_template(window.paths.template_file, template)
+    window.new_file()
+    assert window.editor.toPlainText() == "// my template\nint main() {\n\t\n}\n"
+    assert window.editor.textCursor().position() == template.index("$0")
+
+
+def test_save_current_as_template_and_reset(window, tmp_path):
+    from kyopro_editor.templates import DEFAULT_TEMPLATE, load_template
+
+    source = tmp_path / "main.cpp"
+    code = "// saved-template\nint main() { return 0; }\n"
+    write_text_atomic(source, code)
+    assert window.open_file(source) is True
+    assert window._save_current_as_template() is True
+    assert load_template(window.paths.template_file) == code
+
+    # The template tab, if open, is kept in sync with the saved content.
+    window._open_template_file()
+    assert window.currentPath() == window.paths.template_file.resolve()
+    window.open_file(source)
+    assert window._save_current_as_template() is True
+    template_doc = window._find_document(window.paths.template_file)
+    assert template_doc is not None
+    assert template_doc.editor.toPlainText() == code
+
+    assert window._reset_template() is True
+    assert load_template(window.paths.template_file) == DEFAULT_TEMPLATE
+    assert template_doc.editor.toPlainText() == DEFAULT_TEMPLATE
+
+
+def test_import_problem_uses_saved_template(window, tmp_path):
+    from kyopro_editor.problems import Problem, SampleCase
+    from kyopro_editor.templates import save_template
+
+    save_template(window.paths.template_file, "// problem template\nint main() { $0 }\n")
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc999/tasks/abc999_a",
+        title="A - Template",
+        slug="abc999_a",
+        samples=(SampleCase("Sample 1", "", ""),),
+    )
+    directory = window._apply_problem_import(problem)
+    assert (directory / "main.cpp").read_text(encoding="utf-8") == (
+        "// problem template\nint main() {  }\n"
+    )
+
+
 def test_open_then_autosave_writes_file(window, tmp_path):
     source = tmp_path / "main.cpp"
     write_text_atomic(source, "int main() { return 0; }\n")
