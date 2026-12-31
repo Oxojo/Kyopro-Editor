@@ -774,18 +774,26 @@ def judge_result(
 
 
 class ProblemFetchWorker(QThread):
-    """Fetch and parse a problem page off the UI thread."""
+    """Fetch and parse a problem page off the UI thread.
+
+    When *html* is given (for example HTML captured from the browser extension
+    using the logged-in browser session), no network request is made.
+    """
 
     completed = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, url: str, parent=None) -> None:
+    def __init__(self, url: str, html: str | None = None, parent=None) -> None:
         super().__init__(parent)
         self.url = url
+        self.html = html
 
     def run(self) -> None:  # noqa: D401 - QThread entry point
         try:
-            problem = fetch_problem(self.url)
+            if self.html is not None:
+                problem = parse_problem(self.html, self.url)
+            else:
+                problem = fetch_problem(self.url)
         except ProblemError as exc:
             self.failed.emit(str(exc))
         except Exception as exc:  # pragma: no cover - defensive

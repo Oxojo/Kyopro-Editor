@@ -1,5 +1,6 @@
 const DEFAULT_PORT = 17345;
 const DEDUPE_MS = 3000;
+const MAX_HTML_CHARS = 2000000;
 const lastSent = new Map();
 
 function isProblemUrl(url) {
@@ -34,6 +35,36 @@ async function getSettings() {
   };
 }
 
+async function readPageHtml(tabId, url) {
+  if (tabId !== null && tabId !== undefined) {
+    try {
+      // Use the live DOM of the tab, which is already authenticated with the
+      // user's browser session (cookies are never copied or stored).
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => (document.documentElement ? document.documentElement.outerHTML : ""),
+      });
+      const html = results && results[0] && results[0].result;
+      if (typeof html === "string" && html.trim()) {
+        return html;
+      }
+    } catch (error) {
+      // Fall through to a background fetch with browser cookies.
+    }
+  }
+  try {
+    const response = await fetch(url, {
+      credentials: "include",
+      headers: { Accept: "text/html" },
+    });
+    if (!response.ok) return null;
+    const html = await response.text();
+    return html && html.trim() ? html : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 async function sendProblem(tabId, url) {
   if (!isProblemUrl(url)) {
     return { ok: false, error: "AtCoder / Codeforces の問題ページではありません" };
@@ -45,6 +76,11 @@ async function sendProblem(tabId, url) {
   }
   lastSent.set(dedupeKey, now);
   const { port } = await getSettings();
+  const html = await readPageHtml(tabId, url);
+  const payload = { url };
+  if (html && html.length <= MAX_HTML_CHARS) {
+    payload.html = html;
+  }
   try {
     const response = await fetch(`http://127.0.0.1:${port}/problem`, {
       method: "POST",
@@ -52,7 +88,7 @@ async function sendProblem(tabId, url) {
         "Content-Type": "application/json",
         "X-Kyopro-Editor": "1",
       },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(payload),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -61,7 +97,7 @@ async function sendProblem(tabId, url) {
         error: data.error || `Kyopro Editor が応答しません (HTTP ${response.status})`,
       };
     }
-    return { ok: true, url: data.url || url };
+    return { ok: true, url: data.url || url, usedHtml: Boolean(data.used_html) };
   } catch (error) {
     return {
       ok: false,
@@ -77,16 +113,15 @@ async function maybeAutoSend(tabId, url) {
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  const url = changeInfo.url || (changeInfo.status === "complete" ? tab.url : undefined);
-  if (url) {
-    maybeAutoSend(tabId, url);
+  if (changeInfo.status === "complete" && tab.url) {
+    maybeAutoSend(tabId, tab.url);
   }
 });
 
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
     const tab = await chrome.tabs.get(tabId);
-    if (tab && tab.url) {
+    if (tab && tab.url && (tab.status === "complete" || !tab.status)) {
       maybeAutoSend(tabId, tab.url);
     }
   } catch (error) {

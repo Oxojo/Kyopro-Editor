@@ -20,13 +20,15 @@ from .problems import canonical_problem_url
 log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 17345
-MAX_BODY_BYTES = 64 * 1024
+MAX_BODY_BYTES = 4 * 1024 * 1024
+MAX_HTML_CHARS = 2 * 1024 * 1024
 
 
 class ProblemReceiver(QObject):
-    """Small HTTP server that emits problem URLs received from the extension."""
+    """Small HTTP server that emits problem URLs / pages from the extension."""
 
     problem_received = Signal(str)
+    problem_html_received = Signal(str, str)
 
     def __init__(self, port: int = DEFAULT_PORT, parent=None) -> None:
         super().__init__(parent)
@@ -99,13 +101,25 @@ class ProblemReceiver(QObject):
                 except (ValueError, UnicodeDecodeError):
                     self._send_json(400, {"error": "invalid JSON"})
                     return
-                raw_url = payload.get("url") if isinstance(payload, dict) else None
-                canonical = canonical_problem_url(str(raw_url or ""))
+                if not isinstance(payload, dict):
+                    self._send_json(400, {"error": "invalid JSON object"})
+                    return
+                canonical = canonical_problem_url(str(payload.get("url") or ""))
                 if canonical is None:
                     self._send_json(422, {"error": "unsupported problem URL"})
                     return
-                receiver.problem_received.emit(canonical)
-                self._send_json(200, {"ok": True, "url": canonical})
+                html_text = payload.get("html")
+                if isinstance(html_text, str) and html_text.strip():
+                    if len(html_text) > MAX_HTML_CHARS:
+                        self._send_json(413, {"error": "problem page too large"})
+                        return
+                    receiver.problem_html_received.emit(canonical, html_text)
+                    self._send_json(
+                        200, {"ok": True, "url": canonical, "used_html": True}
+                    )
+                else:
+                    receiver.problem_received.emit(canonical)
+                    self._send_json(200, {"ok": True, "url": canonical})
 
         try:
             server = ThreadingHTTPServer(("127.0.0.1", bind_port), Handler)

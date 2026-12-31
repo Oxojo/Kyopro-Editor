@@ -196,9 +196,10 @@ class MainWindow(QMainWindow):
         self._sample_worker: SampleRunWorker | None = None
         self._sample_running = False
         self._sample_outcomes: dict[int, CaseOutcome] = {}
-        self._pending_problem_url: str | None = None
+        self._pending_problem: tuple[str, str | None] | None = None
         self._receiver = ProblemReceiver(config.receiver_port, self)
         self._receiver.problem_received.connect(self._on_problem_received)
+        self._receiver.problem_html_received.connect(self._on_problem_html_received)
         self._detected_problem_url: str | None = None
         self._last_browser_key: tuple[str, str] | None = None
         self._browser_retry_count = 0
@@ -1813,32 +1814,39 @@ class MainWindow(QMainWindow):
         self._on_problem_received(url)
 
     def _on_problem_received(self, url: str) -> None:
-        if self._problem is not None and self._problem.url == url:
+        self._handle_incoming_problem(url, None)
+
+    def _on_problem_html_received(self, url: str, html: str) -> None:
+        self._handle_incoming_problem(url, html)
+
+    def _handle_incoming_problem(self, url: str, html: str | None) -> None:
+        canonical = canonical_problem_url(url) or url
+        if self._problem is not None and self._problem.url == canonical:
             self.statusBar().showMessage(
                 "すでに同じ問題を読み込み済みです", 3000
             )
             return
         if self._import_worker is not None and self._import_worker.isRunning():
-            if self._import_worker.url == url:
+            if self._import_worker.url == canonical:
                 return
         if self._running or self._sample_running or (
             self._import_worker is not None and self._import_worker.isRunning()
         ):
-            self._pending_problem_url = url
+            self._pending_problem = (canonical, html)
             self._set_status("問題を検出しました（実行完了後に読み込みます）", "info")
             return
-        self.import_problem_url(url)
+        self.import_problem_url(canonical, html=html)
 
     def _process_pending_problem(self) -> None:
-        if self._pending_problem_url is None:
+        if self._pending_problem is None:
             return
         if self._running or self._sample_running:
             return
         if self._import_worker is not None and self._import_worker.isRunning():
             return
-        url = self._pending_problem_url
-        self._pending_problem_url = None
-        self.import_problem_url(url)
+        url, html = self._pending_problem
+        self._pending_problem = None
+        self.import_problem_url(url, html=html)
 
     def _open_problem_import_dialog(self) -> None:
         if self._import_worker is not None and self._import_worker.isRunning():
@@ -1854,7 +1862,7 @@ class MainWindow(QMainWindow):
         if ok and url.strip():
             self.import_problem_url(url)
 
-    def import_problem_url(self, url: str) -> bool:
+    def import_problem_url(self, url: str, html: str | None = None) -> bool:
         if self._running or self._sample_running:
             self._set_status("実行中は問題をインポートできません", "warn")
             return False
@@ -1868,8 +1876,10 @@ class MainWindow(QMainWindow):
             return False
         if self._import_worker is not None and self._import_worker.isRunning():
             return False
-        self._set_status("問題を取得中...", "info")
-        worker = ProblemFetchWorker(canonical, self)
+        self._set_status(
+            "問題を読み込み中..." if html else "問題を取得中...", "info"
+        )
+        worker = ProblemFetchWorker(canonical, html, parent=self)
         worker.completed.connect(self._on_problem_fetched)
         worker.failed.connect(self._on_problem_fetch_failed)
         self._import_worker = worker

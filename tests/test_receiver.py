@@ -68,6 +68,51 @@ def test_receiver_pings_and_emits_canonical_url(qapp):
     assert receiver.running is False
 
 
+def test_receiver_accepts_prefetched_html(qapp):
+    receiver = ProblemReceiver(0)
+    urls: list[str] = []
+    pages: list[tuple[str, str]] = []
+    receiver.problem_received.connect(urls.append)
+    receiver.problem_html_received.connect(lambda url, html: pages.append((url, html)))
+    assert receiver.start() is True
+    try:
+        port = receiver.port
+        html = "<html><body>logged-in problem page</body></html>"
+        status, body = post_json(
+            f"http://127.0.0.1:{port}/problem",
+            {
+                "url": "https://atcoder.jp/contests/abc123/tasks/abc123_a",
+                "html": html,
+            },
+        )
+        assert status == 200
+        assert body["ok"] is True
+        assert body["used_html"] is True
+        expected = ("https://atcoder.jp/contests/abc123/tasks/abc123_a", html)
+        assert wait_until(lambda: pages == [expected], qapp)
+        assert urls == []
+    finally:
+        receiver.stop()
+
+
+def test_receiver_rejects_oversized_html(qapp):
+    receiver = ProblemReceiver(0)
+    assert receiver.start() is True
+    try:
+        port = receiver.port
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            post_json(
+                f"http://127.0.0.1:{port}/problem",
+                {
+                    "url": "https://atcoder.jp/contests/abc123/tasks/abc123_a",
+                    "html": "x" * (2 * 1024 * 1024 + 1),
+                },
+            )
+        assert excinfo.value.code == 413
+    finally:
+        receiver.stop()
+
+
 def test_receiver_recovers_after_stop(qapp):
     first = ProblemReceiver(0)
     assert first.start() is True

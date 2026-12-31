@@ -627,6 +627,45 @@ def test_import_problem_creates_folder_and_sample_panel(qapp, window, tmp_path):
     assert (directory / "main.cpp").read_text(encoding="utf-8") == "int main() { return 0; }\n"
 
 
+def test_import_problem_with_html_skips_network(qapp, window, monkeypatch):
+    import kyopro_editor.problems as problems_module
+
+    def fail_fetch(*_args, **_kwargs):
+        raise AssertionError("fetch_problem should not be called when HTML is given")
+
+    monkeypatch.setattr(problems_module, "fetch_problem", fail_fetch)
+    html = (
+        "<html><head><title>A - Logged In - AtCoder</title></head><body>"
+        '<div id="task-statement">'
+        "<p>Time Limit: 2 sec / Memory Limit: 1024 MB</p>"
+        "<h3>Sample Input 1</h3><pre>1 2</pre>"
+        "<h3>Sample Output 1</h3><pre>3</pre>"
+        "</div></body></html>"
+    )
+    url = "https://atcoder.jp/contests/abc123/tasks/abc123_a"
+    assert window.import_problem_url(url, html=html) is True
+    deadline = time.time() + 10
+    while window._import_worker is not None and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert window._problem is not None
+    assert window._problem.title == "A - Logged In"
+    assert window._problem.samples[0].output == "3"
+    assert window._problem.url == url
+    assert window.currentPath().parent == window.paths.problems_dir / "atcoder" / "abc123_a"
+
+    # The receiver path with HTML works the same way.
+    window._set_problem(None, None)
+    window._on_problem_html_received(url, html)
+    deadline = time.time() + 10
+    while window._import_worker is not None and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert window._problem.title == "A - Logged In"
+
+
 def test_import_problem_worker_and_invalid_url(qapp, window, monkeypatch):
     import kyopro_editor.problems as problems_module
     from kyopro_editor.problems import Problem, SampleCase

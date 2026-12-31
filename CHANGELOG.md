@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.5
+
+- Browser extension 1.1.0: capture the current problem page HTML from the
+  live tab (using the browser's logged-in session) and send it to the app.
+  Login-protected pages can now be imported without copying cookies; the HTML
+  is parsed directly and no cookies are stored.
+- Receiver accepts an optional `html` field (up to 2M characters) and emits
+  `problem_html_received`; app falls back to server-side fetch when no HTML is
+  supplied (e.g. extension-less browser detection).
+
 ## 1.8.4
 
 - Make problem fetching fall back to the Codeforces `/contest/<id>/problem/<index>`
