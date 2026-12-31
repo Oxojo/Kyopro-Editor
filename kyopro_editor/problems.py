@@ -644,15 +644,18 @@ def outputs_match(
     absolute_error: float | None = None,
     relative_error: float | None = None,
 ) -> bool:
-    expected_norm = normalize_output(expected)
-    actual_norm = normalize_output(actual)
-    if absolute_error is None and relative_error is None:
-        return actual_norm == expected_norm
-    expected_tokens = expected_norm.split()
-    actual_tokens = actual_norm.split()
+    # AtCoder / Codeforces standard checkers compare whitespace-separated
+    # tokens, so a newline and a space are interchangeable as separators.
+    expected_tokens = normalize_output(expected).split()
+    actual_tokens = normalize_output(actual).split()
     if len(expected_tokens) != len(actual_tokens):
         return False
+    has_tolerance = absolute_error is not None or relative_error is not None
     for expected_token, actual_token in zip(expected_tokens, actual_tokens):
+        if not has_tolerance:
+            if actual_token != expected_token:
+                return False
+            continue
         expected_number = _parse_output_number(expected_token)
         if expected_number is None:
             if actual_token != expected_token:

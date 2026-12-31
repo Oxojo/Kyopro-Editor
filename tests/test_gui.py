@@ -723,6 +723,37 @@ def test_sample_run_reports_ac_and_wa(qapp, window):
 
 
 @needs_gpp
+def test_sample_run_accepts_newline_separated_output(qapp, window):
+    from kyopro_editor.problems import Problem, SampleCase, save_problem
+
+    problem = Problem(
+        platform="atcoder",
+        url="https://atcoder.jp/contests/abc123/tasks/abc123_a",
+        title="A - Whitespace",
+        slug="abc123_a",
+        samples=(SampleCase("Sample 1", "", "1 2 3"),),
+    )
+    directory = window.paths.problems_dir / "atcoder" / "abc123_a"
+    save_problem(directory, problem)
+    write_text_atomic(
+        directory / "main.cpp",
+        '#include <iostream>\nint main(){ std::cout << "1\\n2\\n3\\n"; }\n',
+    )
+    assert window._set_folder(directory) is True
+    assert window.open_file(directory / "main.cpp") is True
+
+    window._start_sample_run()
+    deadline = time.time() + 60
+    while time.time() < deadline and (
+        window._sample_running or window._sample_worker is not None
+    ):
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert window._sample_outcomes[0].verdict == "AC"
+
+
+@needs_gpp
 def test_sample_run_uses_error_tolerance(qapp, window):
     from kyopro_editor.problems import Problem, SampleCase, save_problem
 

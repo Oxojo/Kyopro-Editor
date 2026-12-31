@@ -234,9 +234,24 @@ def test_output_normalization_and_diff():
     assert normalize_output("1  \r\n2\t\n\n") == "1\n2"
     assert outputs_match("3\n", "3")
     assert outputs_match("1 2  \n3\n\n", "1 2\n3")
-    assert not outputs_match("1  2", "1 2")
     assert output_diff("3", "4")
     assert not output_diff("3\n", "3")
+
+
+def test_outputs_match_treats_any_whitespace_as_separator():
+    # AtCoder / Codeforces token checkers accept spaces and newlines
+    # interchangeably between tokens.
+    assert outputs_match("1  2", "1 2")
+    assert outputs_match("1\n2\n3", "1 2 3")
+    assert outputs_match("3 4", "3\n4")
+    assert outputs_match("3\n4", "3 4")
+    assert outputs_match("1\t2\r\n3", "1 2\n3")
+    assert outputs_match(" 3 \n\n", "3")
+    assert not outputs_match("1 2", "1 3")
+    assert not outputs_match("1 2", "1 2 3")
+    assert not outputs_match("1 2 3", "1 2")
+    assert not outputs_match("Yes No", "Yes\nNo\nExtra")
+    assert not outputs_match("3.0", "3")
 
 
 def test_outputs_match_with_tolerance():
@@ -275,7 +290,7 @@ def test_outputs_match_with_tolerance():
     )
     # Non-numeric tokens must still match exactly, extra tokens are rejected.
     assert outputs_match(
-        "3.0000001\nYes\n",
+        "3.0000001 Yes",
         "3\nYes\n",
         absolute_error=1e-6,
         relative_error=1e-6,

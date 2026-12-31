@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.3
+
+- Compare sample outputs as whitespace-separated tokens (like the AtCoder /
+  Codeforces standard checkers): spaces, tabs and newlines between tokens are
+  interchangeable, so `1 2` and `1\n2` match.
+
 ## 1.8.2
 
 - Parse absolute / relative error tolerances from AtCoder and Codeforces
