@@ -375,6 +375,38 @@ def test_fetch_problem_cookie_file_and_not_leaked_on_error(monkeypatch, tmp_path
         fetch_problem("https://atcoder.jp/contests/abc123/tasks/abc123_a")
     assert captured[-1][1] == "REVEL_SESSION=file-secret"
     assert "file-secret" not in str(excinfo.value)
+    assert "Cookie は送信しました" in str(excinfo.value)
+
+
+def test_fetch_problem_accepts_bare_atcoder_cookie_value(monkeypatch):
+    _clear_cookie_env(monkeypatch)
+    monkeypatch.setenv("KYOPRO_EDITOR_ATCODER_COOKIE", "abc%2B123%3D")
+    captured: list[str | None] = []
+
+    def fake_urlopen(request, timeout=0):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured.append(headers.get("cookie"))
+        return _FakeResponse(ATCODER_HTML.encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    fetch_problem("https://atcoder.jp/contests/abc123/tasks/abc123_a")
+    assert captured[-1] == "REVEL_SESSION=abc%2B123%3D"
+
+
+def test_fetch_problem_hints_cookie_when_atcoder_login_required(monkeypatch):
+    _clear_cookie_env(monkeypatch)
+
+    def fake_urlopen(request, timeout=0):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    with pytest.raises(ProblemError) as excinfo:
+        fetch_problem("https://atcoder.jp/contests/abc491/tasks/abc491_a")
+    message = str(excinfo.value)
+    assert "HTTP 404" in message
+    assert "KYOPRO_EDITOR_ATCODER_COOKIE" in message
+    assert "REVEL_SESSION" in message
+    assert "ログインが必要" in message
 
 
 def test_parse_codeforces_problem():

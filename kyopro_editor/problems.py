@@ -581,6 +581,16 @@ def _cookie_header_for_url(url: str) -> str | None:
     )
     if value.lower().startswith("cookie:"):
         value = value[7:].strip()
+    if platform == "atcoder":
+        if (
+            "revel_session=" not in value.lower()
+            and ";" not in value
+        ):
+            # Also accept a bare REVEL_SESSION cookie value.
+            value = "REVEL_SESSION=" + value
+    elif platform == "codeforces":
+        if "=" not in value and ";" not in value:
+            value = "JSESSIONID=" + value
     return value or None
 
 
@@ -589,11 +599,14 @@ def fetch_problem(url: str, timeout: float = 20.0) -> Problem:
     if canonical is None:
         raise ProblemError("AtCoder または Codeforces の問題 URL ではありません。")
     last_error = "問題ページを取得できませんでした"
+    platform = _cookie_platform_for_url(canonical)
+    cookie_used = False
     for fetch_url in fetch_url_candidates(url):
         headers = {"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"}
         cookie = _cookie_header_for_url(fetch_url)
         if cookie:
             headers["Cookie"] = cookie
+            cookie_used = True
         request = urllib.request.Request(fetch_url, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -614,10 +627,36 @@ def fetch_problem(url: str, timeout: float = 20.0) -> Problem:
         except ProblemError as exc:
             last_error = str(exc)
             continue
+
+    hint = ""
+    if platform == "atcoder":
+        if cookie_used:
+            hint = (
+                " Cookie は送信しましたが取得できませんでした"
+                "（有効期限切れ・値の誤り・コンテスト未参加などの可能性があります）。"
+            )
+        else:
+            hint = (
+                " 開催中の AtCoder コンテストの問題はログインが必要です。"
+                "ブラウザ拡張でページを送るか、環境変数 "
+                "KYOPRO_EDITOR_ATCODER_COOKIE に REVEL_SESSION を含む Cookie を"
+                "設定してアプリを再起動してください。"
+            )
+    elif platform == "codeforces":
+        if cookie_used:
+            hint = (
+                " Cookie は送信しましたが取得できませんでした"
+                "（有効期限切れ・値の誤りなどの可能性があります）。"
+            )
+        else:
+            hint = (
+                " ログインが必要な場合は環境変数 "
+                "KYOPRO_EDITOR_CODEFORCES_COOKIE に Cookie を設定してください。"
+            )
     raise ProblemError(
         "問題ページを取得できませんでした"
         "（コンテスト開始前・ログインが必要・URL の誤りの可能性があります）: "
-        f"{last_error}"
+        f"{last_error}。{hint}"
     )
 
 

@@ -220,7 +220,10 @@ $env:KYOPRO_EDITOR_ATCODER_COOKIE_FILE = "$HOME\.kyopro_editor\atcoder_cookie.tx
 $env:KYOPRO_EDITOR_CODEFORCES_COOKIE_FILE = "$HOME\.kyopro_editor\codeforces_cookie.txt"
 ```
 
-- 値は `Cookie:` ヘッダーと同等です（`Cookie:` の接頭辞が付いていても外して使われます）。ブラウザの DevTools → Network で問題ページのリクエストヘッダー `Cookie` をコピーして設定してください。
+- 値は `Cookie:` ヘッダーと同等です（`Cookie:` の接頭辞が付いていても外して使われます）。ブラウザの DevTools → Network で問題ページのリクエストヘッダー `Cookie` をコピーするか、Application → Cookies → `https://atcoder.jp` の `REVEL_SESSION` の値を設定してください（AtCoder は `REVEL_SESSION=` のない値だけでも受け付けます）。
+- **開催中の AtCoder コンテスト（ABC など）の問題は、未ログインの URL 取得では 404 になります。** その場合はブラウザ拡張（方法 2）でページを送るか、上記の Cookie を設定してアプリを再起動してください。
+- 環境変数を設定したシェルから起動したアプリにのみ有効です。ショートカットから起動している場合は、いったんアプリを終了し、PowerShell で環境変数を設定してから `.\dist\KyoproEditor.exe` を起動するか、ユーザー環境変数に設定して再起動してください。
+- 取得に失敗したときのエラーメッセージに「Cookie は送信しました」と出る場合は Cookie は認識されています（期限切れ・値の誤り・コンテスト未参加などを確認してください）。何も出ない場合は環境変数がアプリに渡っていません。
 - Cookie は **設定したホスト（AtCoder なら atcoder.jp、Codeforces なら codeforces.com）へのリクエストにだけ** 送信されます。アプリが保存したりログに出力したりすることはありません。
 - セッション Cookie はログイン資格情報そのものです。他人と共有せず、漏洩した場合はブラウザでログアウトして再ログインしてください。有効期限が切れた場合は取り直してください。
 - ブラウザ拡張（方法 2）を使う場合は Cookie をコピーする必要はありません（拡張がブラウザのセッションをそのまま利用します）。

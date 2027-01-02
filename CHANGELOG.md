@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.8
+
+- Accept a bare AtCoder `REVEL_SESSION` cookie value in
+  `KYOPRO_EDITOR_ATCODER_COOKIE` / `_COOKIE_FILE` (automatically prefixed with
+  `REVEL_SESSION=` when no cookie name is present).
+- Show clearer diagnostics when an AtCoder ongoing-contest page returns 404:
+  indicate whether a Cookie was sent, and how to supply it via the browser
+  extension or `KYOPRO_EDITOR_ATCODER_COOKIE`.
+
 ## 1.8.7
 
 - Support optional authenticated problem fetching via session cookies supplied

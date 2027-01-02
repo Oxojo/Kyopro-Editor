@@ -1,5 +1,5 @@
 """Kyopro Editor - a local, offline C++ editor for competitive programming."""
 
-__version__ = "1.8.7"
+__version__ = "1.8.8"
 
 APP_NAME = "Kyopro Editor"
